@@ -133,7 +133,7 @@ export function TransferItem({ transfer, onCancel, onRetry }) {
               </div>
             )}
 
-            <div style={{ overflow: 'hidden', flex: 1 }}>
+            <div style={{ overflow: 'hidden', flex: 1, minWidth: 0 }}>
               <div
                 style={{
                   fontSize: 'var(--font-size-sm)',
@@ -419,14 +419,6 @@ export function TransferItem({ transfer, onCancel, onRetry }) {
                   Cancel
                 </button>
               </>
-            )}
-                  padding: '0 10px',
-                  fontSize: 'var(--font-size-xs)',
-                  color: 'var(--color-status-error)'
-                }}
-              >
-                Cancel
-              </button>
             )}
           </div>
         </div>

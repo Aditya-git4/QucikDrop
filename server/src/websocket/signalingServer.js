@@ -3,6 +3,7 @@ import { config } from '../config/config.js';
 import { isOriginAllowed } from '../security/originValidation.js';
 import { getClientIp, maskIp } from '../security/ipUtils.js';
 import { sanitizeUserAgent } from '../security/tokenUtils.js';
+import { defaultRateLimiter } from '../security/rateLimiter.js';
 import { handleIncomingMessage, sendJson } from './messageHandler.js';
 
 // Re-export getClientIp for backward compatibility
@@ -19,7 +20,7 @@ export function createSignalingServer(httpServer, roomManager) {
     server: httpServer,
     path: '/ws',
     maxPayload: config.maxWsBinaryBytes,
-    // Validate origin before accepting WebSocket upgrade
+    // Validate origin and rate limits before accepting WebSocket upgrade
     verifyClient: (info, callback) => {
       const origin = info.origin || info.req.headers.origin;
       const host = info.req.headers.host;
@@ -28,16 +29,39 @@ export function createSignalingServer(httpServer, roomManager) {
         callback(false, 403, 'Forbidden Origin');
         return;
       }
+
+      const clientIp = getClientIp(info.req);
+      if (!defaultRateLimiter.isAllowed(clientIp, 'ws_connect', 120, 60000)) {
+        callback(false, 429, 'Too Many Connection Attempts');
+        return;
+      }
+
+      // Max concurrent connections per IP check (slowloris defense)
+      let ipCount = 0;
+      for (const client of wss.clients) {
+        if (client.clientIp === clientIp && client.readyState === 1) {
+          ipCount++;
+        }
+      }
+      if (ipCount >= 25) {
+        callback(false, 429, 'Too Many Concurrent Connections');
+        return;
+      }
+
       callback(true);
     }
   });
 
-  // Keep-alive heartbeat interval (every 25s with terminate on missed pong)
+  // Keep-alive heartbeat interval (every 25s; terminates on 2 consecutive missed pings to tolerate phone sleep)
   const heartbeatInterval = setInterval(() => {
     wss.clients.forEach(ws => {
       if (ws.isAlive === false) {
-        // Socket did not respond to last ping -> terminate immediately to trigger grace period
-        return ws.terminate();
+        ws.missedPings = (ws.missedPings || 0) + 1;
+        if (ws.missedPings >= 2) {
+          return ws.terminate();
+        }
+      } else {
+        ws.missedPings = 0;
       }
       ws.isAlive = false;
       try {
@@ -54,6 +78,7 @@ export function createSignalingServer(httpServer, roomManager) {
 
   wss.on('connection', (ws, req) => {
     ws.isAlive = true;
+    ws.missedPings = 0;
     ws.userAgent = req.headers['user-agent'] || '';
     const clientIp = getClientIp(req);
     ws.clientIp = clientIp;
@@ -63,8 +88,28 @@ export function createSignalingServer(httpServer, roomManager) {
     const uaSummary = sanitizeUserAgent(ws.userAgent);
     console.log(`[WS-CONN] clientIp=${masked} userAgent="${uaSummary}"`);
 
+    // Unauthenticated connection timeout: close sockets that remain unbound after 20 seconds
+    const unauthTimer = setTimeout(() => {
+      if (ws.readyState === 1 && !roomManager.getSocketBinding(ws)) {
+        let isPending = false;
+        for (const r of roomManager.rooms.values()) {
+          if (r.pendingJoin && r.pendingJoin.ws === ws) {
+            isPending = true;
+            break;
+          }
+        }
+        if (!isPending) {
+          try {
+            ws.close(1008, 'Unauthenticated timeout');
+          } catch {}
+        }
+      }
+    }, 20000);
+    if (unauthTimer.unref) unauthTimer.unref();
+
     ws.on('pong', () => {
       ws.isAlive = true;
+      ws.missedPings = 0;
     });
 
     // Enforce strict FIFO message processing per socket using a promise queue.
@@ -72,6 +117,8 @@ export function createSignalingServer(httpServer, roomManager) {
     // preventing async race conditions.
     ws._msgQueue = Promise.resolve();
     ws.on('message', (rawData, isBinary) => {
+      ws.isAlive = true;
+      ws.missedPings = 0;
       ws._msgQueue = ws._msgQueue
         .then(() => handleIncomingMessage(roomManager, ws, rawData, isBinary, clientIp))
         .catch((err) => {
@@ -79,14 +126,21 @@ export function createSignalingServer(httpServer, roomManager) {
         });
     });
 
-    ws.on('close', () => {
+    ws.on('close', (code, reason) => {
+      clearTimeout(unauthTimer);
+      const binding = roomManager.getSocketBinding(ws);
+      const reasonStr = reason ? reason.toString() : 'none';
+      console.log(`[SocketClose] socket=${binding?.peerId || 'unbound'} room=${binding?.roomId || 'none'} code=${code || 1000} reason=${reasonStr}`);
+
       const result = roomManager.handleSocketDisconnect(ws);
       if (result && result.status === 'grace_period' && result.remainingPeer && result.remainingPeer.ws) {
         // Notify other peer that peer disconnected without tearing down the room
         sendJson(result.remainingPeer.ws, {
           type: 'peer:disconnected',
           version: 1,
-          peerId: result.disconnectedPeerId
+          peerId: result.disconnectedPeerId,
+          gracePeriodMs: result.gracePeriodMs,
+          graceExpiresAt: result.graceExpiresAt
         });
       } else if (result && result.status === 'pending_canceled' && result.ownerWs) {
         sendJson(result.ownerWs, {

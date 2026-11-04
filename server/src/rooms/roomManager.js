@@ -60,8 +60,12 @@ export class RoomManager {
     this.socketToPeer = new WeakMap();
 
     this.roomTtlMs = options.roomTtlMs ?? config.roomTtlMs;
+    this.connectedRoomTtlMs = options.connectedRoomTtlMs ?? config.connectedRoomTtlMs;
     this.maxRoomLifetimeMs = options.maxRoomLifetimeMs ?? config.maxRoomLifetimeMs;
     this.roomReconnectGraceMs = options.roomReconnectGraceMs ?? config.roomReconnectGraceMs;
+    this.connectedRoomReconnectGraceMs = options.connectedRoomReconnectGraceMs ?? config.connectedRoomReconnectGraceMs;
+    this.roomWarningLeadTimeMs = options.roomWarningLeadTimeMs ?? config.roomWarningLeadTimeMs;
+    this.roomExtendDurationMs = options.roomExtendDurationMs ?? config.roomExtendDurationMs;
     this.maxRooms = options.maxRooms ?? config.maxRooms;
     this.requireJoinApproval = options.requireJoinApproval ?? config.requireJoinApproval;
     this.generationCounter = 0;
@@ -148,10 +152,12 @@ export class RoomManager {
       failedPinAttempts: 0,
       failedJoinAttempts: 0,
       autoApprove: Boolean(options.autoApprove),
+      wasConnected: false,
       pendingJoin: null,
       members: new Map(),
       roomGeneration,
-      cleanupTimer: null
+      cleanupTimer: null,
+      warningTimer: null
     };
 
     // Add owner member
@@ -291,8 +297,11 @@ export class RoomManager {
         graceTimer: null
       });
 
+      room.wasConnected = true;
       room.status = 'connected';
       room.lastActivityAt = now;
+      room.expiresAt = Math.min(room.maxExpiresAt, now + this.connectedRoomTtlMs);
+      this.scheduleExpiration(room);
       this.bindSocket(joinerWs, roomId, joinerPeerId);
 
       const owner = room.members.get(room.ownerPeerId);
@@ -407,8 +416,11 @@ export class RoomManager {
       graceTimer: null
     });
 
+    room.wasConnected = true;
     room.status = 'connected';
     room.lastActivityAt = now;
+    room.expiresAt = Math.min(room.maxExpiresAt, now + this.connectedRoomTtlMs);
+    this.scheduleExpiration(room);
     this.bindSocket(pending.ws, roomId, joinerPeerId);
 
     const owner = room.members.get(room.ownerPeerId);
@@ -607,6 +619,10 @@ export class RoomManager {
       clearTimeout(room.cleanupTimer);
       room.cleanupTimer = null;
     }
+    if (room.warningTimer) {
+      clearTimeout(room.warningTimer);
+      room.warningTimer = null;
+    }
 
     if (room.pendingJoin) {
       if (room.pendingJoin.timer) {
@@ -653,6 +669,11 @@ export class RoomManager {
       }
     }
 
+    const now = Date.now();
+    const ageMs = now - (room.createdAt || now);
+    const idleMs = now - (room.lastActivityAt || now);
+    console.log(`[RoomDestroy] room=${room.roomId} reason=${reason || 'unspecified'} ageMs=${ageMs} idleMs=${idleMs} members=${room.members.size}`);
+
     this.rooms.delete(room.roomId);
     defaultRelayLimiter.cleanupRoom(room.roomId);
     return memberPeerIds;
@@ -693,29 +714,123 @@ export class RoomManager {
         clearTimeout(member.graceTimer);
       }
 
+      const isConnectedRoom = Boolean(room.wasConnected || room.status === 'connected' || room.members.size >= 2);
+      const gracePeriodMs = isConnectedRoom 
+        ? (this.connectedRoomReconnectGraceMs ?? this.roomReconnectGraceMs)
+        : this.roomReconnectGraceMs;
+      const graceExpiresAt = Date.now() + gracePeriodMs;
+
       member.graceTimer = setTimeout(() => {
         this.handleGraceTimeout(roomId, peerId);
-      }, this.roomReconnectGraceMs);
+      }, gracePeriodMs);
 
       if (member.graceTimer.unref) {
         member.graceTimer.unref();
       }
+
+      // Find the remaining peer if any with active socket
+      let remainingPeer = null;
+      for (const [id, m] of room.members.entries()) {
+        if (id !== peerId && m.ws) {
+          remainingPeer = m;
+          break;
+        }
+      }
+
+      return {
+        status: 'grace_period',
+        roomId,
+        disconnectedPeerId: peerId,
+        remainingPeer,
+        gracePeriodMs,
+        graceExpiresAt
+      };
     }
 
-    // Find the remaining peer if any with active socket
-    let remainingPeer = null;
-    for (const [id, m] of room.members.entries()) {
-      if (id !== peerId && m.ws) {
-        remainingPeer = m;
-        break;
+    return null;
+  }
+
+  /**
+   * Renew invitation for a room: clears disconnected guest, generates fresh single-use join token.
+   * Host can immediately invite another device without TOKEN_USED or ROOM_FULL errors.
+   * @param {string} roomId
+   * @param {string} ownerPeerId
+   * @returns {{ roomId: string, rawJoinToken: string, expiresAt: number }}
+   */
+  renewInvite(roomId, ownerPeerId) {
+    const room = this.rooms.get(roomId);
+    if (!room || room.status === 'closed' || room.status === 'expired') {
+      const err = new Error('Room not found or no longer active');
+      err.code = 'INVALID_ROOM';
+      throw err;
+    }
+
+    if (room.ownerPeerId !== ownerPeerId) {
+      const err = new Error('Only the room owner can renew the invitation');
+      err.code = 'NOT_AUTHORIZED';
+      throw err;
+    }
+
+    // Remove any disconnected guest or pending joiner
+    for (const [peerId, member] of room.members.entries()) {
+      if (peerId !== ownerPeerId) {
+        if (member.graceTimer) {
+          clearTimeout(member.graceTimer);
+          member.graceTimer = null;
+        }
+        if (member.ws) {
+          this.unbindSocket(member.ws);
+          try {
+            member.ws.send(JSON.stringify({
+              type: 'room:closed',
+              version: 1,
+              reason: 'session_moved_on'
+            }));
+            member.ws.close(1000, 'Session moved on');
+          } catch {
+            // ignore
+          }
+        }
+        room.members.delete(peerId);
       }
     }
 
+    if (room.pendingJoin) {
+      if (room.pendingJoin.timer) {
+        clearTimeout(room.pendingJoin.timer);
+      }
+      if (room.pendingJoin.ws && room.pendingJoin.ws.readyState === 1 /* OPEN */) {
+        try {
+          room.pendingJoin.ws.send(JSON.stringify({
+            type: 'room:error',
+            version: 1,
+            code: 'SESSION_MOVED_ON',
+            message: 'This session has moved on'
+          }));
+        } catch {
+          // ignore
+        }
+      }
+      room.pendingJoin = null;
+    }
+
+    // Generate fresh single-use join token
+    const rawJoinToken = generateJoinToken();
+    room.joinTokenHash = hashToken(rawJoinToken);
+    room.joinTokenUsed = false;
+    room.status = 'waiting';
+    room.failedJoinAttempts = 0;
+    room.failedPinAttempts = 0;
+
+    const now = Date.now();
+    room.lastActivityAt = now;
+    room.expiresAt = Math.min(room.maxExpiresAt, now + this.roomTtlMs);
+    this.scheduleExpiration(room);
+
     return {
-      status: 'grace_period',
       roomId,
-      disconnectedPeerId: peerId,
-      remainingPeer
+      rawJoinToken,
+      expiresAt: room.expiresAt
     };
   }
 
@@ -752,6 +867,12 @@ export class RoomManager {
       throw err;
     }
 
+    if (!room.members.has(peerId)) {
+      const err = new Error('This session has moved on');
+      err.code = 'SESSION_MOVED_ON';
+      throw err;
+    }
+
     const member = room.members.get(peerId);
     if (!member || !member.hashedPeerSecret || typeof peerSecret !== 'string') {
       const err = new Error('Invalid rejoin: peer not found or missing secret');
@@ -761,10 +882,15 @@ export class RoomManager {
 
     const isValidSecret = verifyToken(peerSecret, member.hashedPeerSecret);
     if (!isValidSecret) {
+      room.failedRejoinAttempts = (room.failedRejoinAttempts || 0) + 1;
+      if (room.failedRejoinAttempts >= 3) {
+        this.destroyRoom(room, 'closed', 'too_many_attempts');
+      }
       const err = new Error('Invalid rejoin: token verification failed');
       err.code = 'INVALID_REJOIN';
       throw err;
     }
+    room.failedRejoinAttempts = 0;
 
     // Cancel grace timer
     if (member.graceTimer) {
@@ -808,12 +934,17 @@ export class RoomManager {
   }
 
   /**
-   * Schedule expiration cleanup.
+   * Schedule expiration cleanup and 2-minute warning.
    * @param {Room} room
    */
   scheduleExpiration(room) {
     if (room.cleanupTimer) {
       clearTimeout(room.cleanupTimer);
+      room.cleanupTimer = null;
+    }
+    if (room.warningTimer) {
+      clearTimeout(room.warningTimer);
+      room.warningTimer = null;
     }
 
     const delay = Math.max(0, room.expiresAt - Date.now());
@@ -826,6 +957,80 @@ export class RoomManager {
     if (room.cleanupTimer.unref) {
       room.cleanupTimer.unref();
     }
+
+    // Schedule 2-minute expiry warning if sufficient time remains
+    const warningDelay = delay - this.roomWarningLeadTimeMs;
+    if (warningDelay > 0) {
+      room.warningTimer = setTimeout(() => {
+        this.broadcastExpiryWarning(room.roomId, generation);
+      }, warningDelay);
+
+      if (room.warningTimer.unref) {
+        room.warningTimer.unref();
+      }
+    }
+  }
+
+  /**
+   * Broadcast expiry warning to all active members of the room.
+   * @param {string} roomId
+   * @param {number} generation
+   */
+  broadcastExpiryWarning(roomId, generation) {
+    const room = this.rooms.get(roomId);
+    if (!room || room.roomGeneration !== generation || room.status === 'closed' || room.status === 'expired') {
+      return;
+    }
+
+    const expiresInMs = Math.max(0, room.expiresAt - Date.now());
+    for (const member of room.members.values()) {
+      if (member.ws && member.ws.readyState === 1 /* OPEN */) {
+        try {
+          member.ws.send(JSON.stringify({
+            type: 'room:expiry-warning',
+            version: 1,
+            expiresInMs,
+            expiresAt: room.expiresAt
+          }));
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  /**
+   * Extend room duration by 15 minutes up to hard maximum lifetime.
+   * @param {string} roomId
+   * @param {string} peerId
+   * @returns {{ roomId: string, expiresAt: number }}
+   */
+  extendRoom(roomId, peerId) {
+    const room = this.rooms.get(roomId);
+    if (!room || room.status === 'closed' || room.status === 'expired') {
+      const err = new Error('Room not found or no longer active');
+      err.code = 'INVALID_ROOM';
+      throw err;
+    }
+
+    if (!room.members.has(peerId)) {
+      const err = new Error('Unauthorized');
+      err.code = 'NOT_AUTHORIZED';
+      throw err;
+    }
+
+    const now = Date.now();
+    const baseExpiresAt = Math.max(room.expiresAt, now);
+    const newExpiresAt = Math.min(room.maxExpiresAt, baseExpiresAt + this.roomExtendDurationMs);
+
+    room.expiresAt = newExpiresAt;
+    room.lastActivityAt = now;
+    this.scheduleExpiration(room);
+
+    return {
+      roomId,
+      expiresAt: room.expiresAt
+    };
   }
 
   /**
@@ -858,13 +1063,14 @@ export class RoomManager {
   /**
    * Update room activity on genuine data exchange (e.g. text message or file transfer).
    * Dynamically extends idle TTL up to the hard maximum lifetime.
+   * Uses 30 min for connected rooms, 10 min for waiting rooms.
    * Throttled on binary relay (at most once per 5 seconds).
    * @param {string} roomId
    * @param {boolean} [throttled=false]
    */
   touchActivity(roomId, throttled = false) {
     const room = this.rooms.get(roomId);
-    if (!room || room.status !== 'connected') return;
+    if (!room || room.status === 'closed' || room.status === 'expired') return;
 
     const now = Date.now();
     if (throttled && room.lastThrottledTouch && now - room.lastThrottledTouch < 5000) {
@@ -879,8 +1085,11 @@ export class RoomManager {
       return;
     }
 
+    const isConnected = room.status === 'connected' || room.wasConnected || room.members.size >= 2;
+    const ttl = isConnected ? this.connectedRoomTtlMs : this.roomTtlMs;
+
     room.lastActivityAt = now;
-    room.expiresAt = Math.min(room.maxExpiresAt, now + this.roomTtlMs);
+    room.expiresAt = Math.min(room.maxExpiresAt, now + ttl);
     this.scheduleExpiration(room);
   }
 
@@ -891,6 +1100,9 @@ export class RoomManager {
     for (const room of this.rooms.values()) {
       if (room.cleanupTimer) {
         clearTimeout(room.cleanupTimer);
+      }
+      if (room.warningTimer) {
+        clearTimeout(room.warningTimer);
       }
     }
     this.rooms.clear();

@@ -102,7 +102,7 @@ export function generateMockMessages(count = 200) {
   return messages;
 }
 
-export default function DemoRoom() {
+export default function DemoRoom({ heroTheme = 'solar', onToggleHeroTheme = null }) {
   const [scenario, setScenario] = useState(() => {
     if (typeof window !== 'undefined') {
       const hash = window.location.hash.replace('#', '');
@@ -415,6 +415,8 @@ export default function DemoRoom() {
           onCloseRoom={() => console.log('DEMO onCloseRoom')}
           onReset={() => console.log('DEMO onReset')}
           onStartFreshSession={() => console.log('DEMO onStartFreshSession')}
+          heroTheme={heroTheme}
+          onToggleHeroTheme={onToggleHeroTheme}
         />
       </div>
     </div>

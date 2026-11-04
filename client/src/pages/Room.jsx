@@ -11,6 +11,7 @@ import { playSendSound, hapticTap, hapticError, isSoundEnabled, setSoundEnabled 
 import { extractFilesFromClipboard } from '../utils/fileUtils.js';
 import { isDebugEnabled } from '../utils/debugLogger.js';
 import { isSecureCryptoAvailable } from '../utils/relayCrypto.js';
+import { canStartNewRoom } from '../utils/navigationState.js';
 import {
   Volume2,
   VolumeX,
@@ -24,7 +25,9 @@ import {
   SlidersHorizontal,
   Activity,
   AlertCircle,
-  Clock
+  Clock,
+  Minimize2,
+  Share2
 } from 'lucide-react';
 
 /**
@@ -78,7 +81,15 @@ export function Room({
   onFilesSelected = () => {},
   onRetryTransfer = () => {},
   onCancelTransfer = () => {},
-  onClearCompleted = () => {}
+  onClearCompleted = () => {},
+  heroTheme = 'solar',
+  onToggleHeroTheme = null,
+  expiryWarning = null,
+  onExtendSession = () => {},
+  peerGraceDeadline = null,
+  onRenewInvite = null,
+  onMinimize = null,
+  errorCode = null
 }) {
   const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [showMobileSidebar, setShowMobileSidebar] = useState(false);
@@ -90,6 +101,29 @@ export function Room({
   const isConnected = roomStatus === 'connected';
   const isTerminated = ['closed', 'expired', 'error'].includes(roomStatus);
   const isDebug = isDebugEnabled();
+
+  const showNewRoom = canStartNewRoom({
+    roomStatus,
+    isPeerReconnecting,
+    peerGraceDeadline,
+    transfers
+  });
+
+  const sanitizeDisplayError = (msg) => {
+    if (!msg) return 'Something went wrong while starting a new session.';
+    if (
+      msg.includes('Maximum call stack') ||
+      msg.includes('is not a function') ||
+      msg.includes('Cannot read') ||
+      msg.includes('WebSocket') ||
+      msg.includes('TypeError') ||
+      msg.includes('RangeError') ||
+      msg.includes('ReferenceError')
+    ) {
+      return 'Something went wrong while starting a new session.';
+    }
+    return msg;
+  };
 
   const toggleSound = () => {
     const next = !soundActive;
@@ -161,12 +195,58 @@ export function Room({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showMobileSidebar]);
 
+  // Live grace period countdown (State 2 & 3: 5-minute reconnect grace)
+  const [graceTimeLeft, setGraceTimeLeft] = useState('');
+  useEffect(() => {
+    if (!isPeerReconnecting || !peerGraceDeadline) {
+      setGraceTimeLeft('');
+      return;
+    }
+
+    const updateGrace = () => {
+      const remainingMs = Math.max(0, peerGraceDeadline - Date.now());
+      if (remainingMs <= 0) {
+        setGraceTimeLeft('0:00');
+        return;
+      }
+      const totalSec = Math.floor(remainingMs / 1000);
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      setGraceTimeLeft(`${mins}:${secs.toString().padStart(2, '0')}`);
+    };
+
+    updateGrace();
+    const interval = setInterval(updateGrace, 1000);
+    return () => clearInterval(interval);
+  }, [isPeerReconnecting, peerGraceDeadline]);
+
   const getConnectionPill = () => {
     if (isPeerReconnecting) {
       return {
-        label: 'Reconnecting...',
+        label: graceTimeLeft ? `Waiting for peer (${graceTimeLeft})` : 'Waiting for peer...',
         color: 'var(--color-status-relay)',
         dotClass: 'status-dot-relay pulse'
+      };
+    }
+    if (roomStatus === 'connecting') {
+      return {
+        label: 'Connecting...',
+        color: 'var(--color-warning)',
+        dotClass: 'status-dot-warning pulse'
+      };
+    }
+    if (roomStatus === 'error') {
+      return {
+        label: 'Error',
+        color: 'var(--color-danger, #ef4444)',
+        dotClass: 'status-dot-danger'
+      };
+    }
+    if (webrtcStatus === 'connecting' && isConnected) {
+      return {
+        label: 'Reconnecting...',
+        color: 'var(--color-warning)',
+        dotClass: 'status-dot-warning pulse'
       };
     }
     if (isP2PConnected) {
@@ -207,7 +287,7 @@ export function Room({
   const pill = getConnectionPill();
 
   return (
-    <div className="room-app-shell" data-room-status={roomStatus}>
+    <div className="room-app-shell" data-room-status={roomStatus} data-hero-theme={heroTheme}>
       {/* Full-window drop zone overlay */}
       <FullWindowDropZone onFilesSelected={onFilesSelected} disabled={isTerminated} />
 
@@ -217,21 +297,23 @@ export function Room({
       <header className="room-shell-header">
         {/* Left: Room Code Chip & Connection Pill */}
         <div className="header-left-group">
-          <div className="room-code-badge" title="Room Code">
-            <span className="room-code-label">ROOM</span>
-            <code className="room-code-text">
-              {roomId ? `${roomId.slice(0, 8)}...${roomId.slice(-4)}` : 'Active'}
-            </code>
-            <button
-              type="button"
-              onClick={handleCopyCode}
-              className="btn-icon btn-copy-code"
-              title="Copy room code"
-              aria-label="Copy room code"
-            >
-              {copiedCode ? <Check size={12} className="text-direct" /> : <Copy size={12} />}
-            </button>
-          </div>
+          {roomId ? (
+            <div className="room-code-badge" title="Room Code">
+              <span className="room-code-label">ROOM</span>
+              <code className="room-code-text">
+                {`${roomId.slice(0, 8)}...${roomId.slice(-4)}`}
+              </code>
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className="btn-icon btn-copy-code"
+                title="Copy room code"
+                aria-label="Copy room code"
+              >
+                {copiedCode ? <Check size={12} className="text-direct" /> : <Copy size={12} />}
+              </button>
+            </div>
+          ) : null}
 
           {/* Connection status pill */}
           <div className="connection-pill-badge" style={{ color: pill.color }}>
@@ -248,7 +330,7 @@ export function Room({
           )}
         </div>
 
-        {/* Right: Sound toggle, Mobile Session Button, Leave, New Room */}
+        {/* Right: Sound toggle, Diagnostics, Mobile Session Button, Leave, New Room */}
         <div className="header-right-group">
           {/* Diagnostics button if debug is enabled */}
           {isDebug && (
@@ -289,28 +371,60 @@ export function Room({
             </button>
           )}
 
-          {/* Leave / Close Room button */}
+          {/* Leave / Close / Minimize Room button */}
           {!isTerminated ? (
             <div className="header-actions-row">
+              {onMinimize && (
+                <button
+                  type="button"
+                  onClick={onMinimize}
+                  className="btn btn-secondary btn-header-tool btn-minimize-action"
+                  title="Minimize room to background"
+                  aria-label="Minimize room to background"
+                >
+                  <Minimize2 size={13} strokeWidth={1.75} />
+                  <span className="btn-label-desktop">Minimize</span>
+                </button>
+              )}
+
+              {/* Waiting room owner can renew invite */}
+              {roomStatus === 'waiting' && isOwner && onRenewInvite && (
+                <button
+                  type="button"
+                  onClick={onRenewInvite}
+                  className="btn btn-secondary btn-header-tool"
+                  title="Generate a new invite link and QR code"
+                  aria-label="New invite link"
+                >
+                  <Share2 size={13} strokeWidth={1.75} />
+                  <span className="btn-label-desktop">New invite</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => setShowCloseConfirm(true)}
                 className="btn btn-secondary btn-leave-action"
                 aria-label={isOwner ? 'Close Room' : 'Leave Room'}
+                title={isOwner ? 'Close room' : 'Leave room'}
               >
                 <LogOut size={13} strokeWidth={1.75} />
-                <span>{isOwner ? 'Close room' : 'Leave room'}</span>
+                <span className="btn-label-desktop">{isOwner ? 'Close room' : 'Leave room'}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={onStartFreshSession}
-                className="btn btn-primary btn-new-room-action"
-                aria-label="Start New Room"
-              >
-                <Plus size={14} strokeWidth={2} />
-                <span>New room</span>
-              </button>
+              {/* Only show New room when canStartNewRoom is true (hidden while connected or waiting) */}
+              {showNewRoom && (
+                <button
+                  type="button"
+                  onClick={onStartFreshSession}
+                  className="btn btn-primary btn-new-room-action"
+                  aria-label="Start New Room"
+                  title="Start new room"
+                >
+                  <Plus size={14} strokeWidth={2} />
+                  <span className="btn-label-desktop">New room</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="header-actions-row">
@@ -321,18 +435,37 @@ export function Room({
               >
                 Home
               </button>
-              <button
-                type="button"
-                onClick={onStartFreshSession}
-                className="btn btn-primary"
-              >
-                <Plus size={14} strokeWidth={2} />
-                <span>New room</span>
-              </button>
+              {showNewRoom && (
+                <button
+                  type="button"
+                  onClick={onStartFreshSession}
+                  className="btn btn-primary"
+                >
+                  <Plus size={14} strokeWidth={2} />
+                  <span>New room</span>
+                </button>
+              )}
             </div>
           )}
         </div>
       </header>
+
+      {/* Session Expiry Warning Toast (2 minutes remaining) */}
+      {expiryWarning && !isTerminated && (
+        <div role="alert" aria-live="assertive" className="expiry-warning-toast">
+          <div className="expiry-warning-content">
+            <Clock size={16} className="expiry-warning-icon" />
+            <span>Session expires in 2 minutes.</span>
+          </div>
+          <button
+            type="button"
+            onClick={onExtendSession}
+            className="btn btn-primary btn-extend-session"
+          >
+            Extend +15m
+          </button>
+        </div>
+      )}
 
       {/* Floating Clipboard Notification Toast */}
       {pasteNotice && (
@@ -387,10 +520,52 @@ export function Room({
               expiresAt={expiresAt}
               transfers={transfers}
               onCloseMobileSheet={() => setShowMobileSidebar(false)}
+              onRenewInvite={onRenewInvite}
             />
 
             {/* Zone 2: Main Column (Unified Timeline + Pinned Composer) */}
             <main className="room-main-column">
+              {/* State 1: Local network drop */}
+              {(webrtcStatus === 'connecting' || webrtcStatus === 'disconnected') && !isPeerReconnecting && (
+                <div role="status" aria-live="polite" className="reconnect-banner reconnect-banner-local">
+                  <RotateCw size={14} className="spin text-brand" />
+                  <span>You are reconnecting...</span>
+                </div>
+              )}
+
+              {/* State 2 & 3: Peer disconnected (live countdown & host options) */}
+              {isPeerReconnecting && (
+                <div role="status" aria-live="polite" className="reconnect-banner reconnect-banner-peer">
+                  <div className="reconnect-banner-info">
+                    <Clock size={15} className="reconnect-clock-icon" />
+                    <span>
+                      Waiting for {peerDeviceName || 'peer'} to reconnect
+                      {graceTimeLeft ? `... (${graceTimeLeft} left)` : '...'}
+                    </span>
+                  </div>
+                  <div className="reconnect-banner-actions">
+                    {isOwner && onRenewInvite && (
+                      <button
+                        type="button"
+                        onClick={onRenewInvite}
+                        className="btn btn-primary btn-renew-action"
+                        title="Generate a fresh QR code and allow a new phone to join"
+                      >
+                        Invite another device
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowCloseConfirm(true)}
+                      className="btn btn-secondary btn-end-early-action"
+                      title="End this session now without waiting"
+                    >
+                      End session
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <RoomTimeline
                 messages={messages}
                 transfers={transfers}
@@ -451,6 +626,7 @@ export function Room({
                       expiresAt={expiresAt}
                       transfers={transfers}
                       onCloseMobileSheet={() => setShowMobileSidebar(false)}
+                      onRenewInvite={onRenewInvite}
                     />
                   </div>
                 </div>
@@ -461,10 +637,12 @@ export function Room({
 
         {/* State C: Terminated / Expired / Closed Banner */}
         {isTerminated && (
-          <div className="terminated-card">
+          <div className="terminated-card" role="alert">
             <div className="terminated-icon-tile">
-              {roomStatus === 'expired' ? (
+              {roomStatus === 'expired' || errorCode === 'ROOM_EXPIRED' ? (
                 <Clock size={28} strokeWidth={1.75} />
+              ) : errorCode === 'TOKEN_USED' || errorCode === 'ROOM_FULL' || errorCode === 'SESSION_MOVED_ON' ? (
+                <AlertCircle size={28} strokeWidth={1.75} />
               ) : roomStatus === 'error' ? (
                 <AlertCircle size={28} strokeWidth={1.75} />
               ) : (
@@ -473,32 +651,85 @@ export function Room({
             </div>
 
             <h2 className="terminated-heading">
-              {roomStatus === 'expired' ? 'Room Expired' : roomStatus === 'error' ? 'Connection Error' : 'Room Ended'}
+              {errorCode === 'TOKEN_USED'
+                ? 'Link Already Used'
+                : errorCode === 'ROOM_FULL'
+                ? 'Room Currently In Use'
+                : errorCode === 'SESSION_MOVED_ON'
+                ? 'Session Moved On'
+                : errorCode === 'INVALID_REJOIN'
+                ? 'Session Timed Out'
+                : roomStatus === 'expired' || errorCode === 'ROOM_EXPIRED'
+                ? 'Session Expired'
+                : roomStatus === 'error'
+                ? 'Connection Error'
+                : 'Room Ended'}
             </h2>
 
             <p className="terminated-caption">
-              {errorMessage ||
-                (roomStatus === 'expired'
-                  ? 'This temporary room exceeded its lifetime limit and has expired.'
+              {sanitizeDisplayError(errorMessage) ||
+                (errorCode === 'TOKEN_USED'
+                  ? "This link has already been used. Ask the host to tap 'Invite another device' for a fresh QR."
+                  : errorCode === 'ROOM_FULL'
+                  ? 'This room is currently in use. Try again in a moment, or start your own room.'
+                  : errorCode === 'SESSION_MOVED_ON'
+                  ? 'This session has moved on. The host may have invited another device.'
+                  : errorCode === 'INVALID_REJOIN'
+                  ? 'Session timed out while you were away.'
+                  : roomStatus === 'expired'
+                  ? 'This session expired.'
                   : 'The connection has closed. For your security, temporary room data has been discarded.')}
             </p>
 
             <div className="terminated-actions">
-              <button
-                type="button"
-                onClick={onStartFreshSession || onReset}
-                className="btn btn-primary"
-              >
-                <Plus size={16} strokeWidth={2} />
-                <span>{roomStatus === 'error' ? 'Retry Connection' : 'Create a New Room'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onReset}
-                className="btn btn-secondary"
-              >
-                Return to Home
-              </button>
+              {errorCode === 'ROOM_FULL' || errorCode === 'JOIN_DENIED' ? (
+                <>
+                  {onRetryJoin && (
+                    <button type="button" onClick={onRetryJoin} className="btn btn-primary">
+                      <RotateCw size={15} />
+                      <span>Try again</span>
+                    </button>
+                  )}
+                  <button type="button" onClick={onStartFreshSession || onReset} className="btn btn-secondary">
+                    <Plus size={15} />
+                    <span>Start your own room</span>
+                  </button>
+                </>
+              ) : errorCode === 'TOKEN_USED' ? (
+                <>
+                  <button type="button" onClick={onReset} className="btn btn-secondary">
+                    Return to Home
+                  </button>
+                  <button type="button" onClick={onStartFreshSession || onReset} className="btn btn-primary">
+                    <Plus size={15} />
+                    <span>Start your own room</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={onStartFreshSession || onReset}
+                    className="btn btn-primary"
+                  >
+                    <Plus size={16} strokeWidth={2} />
+                    <span>
+                      {errorCode === 'SESSION_MOVED_ON' || errorCode === 'INVALID_REJOIN'
+                        ? 'Start a new transfer'
+                        : roomStatus === 'error'
+                        ? 'Retry Connection'
+                        : 'Create a New Room'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onReset}
+                    className="btn btn-secondary"
+                  >
+                    Return to Home
+                  </button>
+                </>
+              )}
             </div>
           </div>
         )}

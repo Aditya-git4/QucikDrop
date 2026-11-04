@@ -16,15 +16,18 @@ export class SignalingClient {
     this.maxReconnectAttempts = 3;
     this.reconnectTimer = null;
     this.explicitClose = false;
+    this.isEnding = false;
+    this.connectPromise = null;
     this.activeSession = null;
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-          if (!this.isConnected && this.serverUrl && !this.explicitClose) {
-            this.connect(this.serverUrl).catch(() => {});
-          }
+          this.checkAndResumeConnection();
         }
+      });
+      window.addEventListener('online', () => {
+        this.checkAndResumeConnection();
       });
     }
   }
@@ -42,6 +45,74 @@ export class SignalingClient {
    */
   clearActiveSession() {
     this.activeSession = null;
+  }
+
+  /**
+   * Check connection status and resume immediately upon wake/online.
+   */
+  checkAndResumeConnection() {
+    if (this.explicitClose) return;
+
+    if (!this.isConnected || !this.ws || this.ws.readyState !== 1 /* OPEN */) {
+      if (this.serverUrl) {
+        if (this.reconnectTimer) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = null;
+        }
+        this.connect(this.serverUrl).catch(() => {});
+      }
+    } else {
+      this.sendKeepalive();
+    }
+  }
+
+  /**
+   * Send application-level room keepalive to prevent proxy idle drops
+   * and extend connected room TTL.
+   */
+  sendKeepalive() {
+    if (this.isConnected && this.ws && this.ws.readyState === 1 /* OPEN */) {
+      try {
+        this.ws.send(JSON.stringify({
+          type: 'room:keepalive',
+          version: 1
+        }));
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /**
+   * Send request to extend active room session by +15m.
+   */
+  extendRoom() {
+    if (this.isConnected && this.ws && this.ws.readyState === 1 /* OPEN */) {
+      try {
+        this.ws.send(JSON.stringify({
+          type: 'room:extend',
+          version: 1
+        }));
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /**
+   * Send request to renew invitation token and reset guest slot.
+   */
+  renewInvite() {
+    if (this.isConnected && this.ws && this.ws.readyState === 1 /* OPEN */) {
+      try {
+        this.ws.send(JSON.stringify({
+          type: 'room:renew-invite',
+          version: 1
+        }));
+      } catch {
+        // ignore
+      }
+    }
   }
 
   /**
@@ -96,81 +167,57 @@ export class SignalingClient {
     this.serverUrl = url;
     this.explicitClose = false;
 
-    return new Promise((resolve, reject) => {
-      // 1. If already OPEN, resolve immediately
-      if (this.ws && this.ws.readyState === 1 /* OPEN */) {
-        return resolve();
-      }
+    // 1. If already OPEN, resolve immediately
+    if (this.isConnected && this.ws && this.ws.readyState === 1 /* OPEN */) {
+      return Promise.resolve();
+    }
 
-      // 2. If currently CONNECTING, wait for it to open or fail
-      if (this.ws && this.ws.readyState === 0 /* CONNECTING */) {
-        const onOpen = () => {
-          cleanup();
-          resolve();
-        };
-        const onClose = (e) => {
-          cleanup();
-          reject(new Error(`WebSocket closed before connecting (code: ${e?.code})`));
-        };
-        const onError = (e) => {
-          cleanup();
-          reject(new Error(e?.message || 'WebSocket connection error'));
-        };
-        const cleanup = () => {
-          if (this.ws) {
-            this.ws.removeEventListener?.('open', onOpen);
-            this.ws.removeEventListener?.('close', onClose);
-            this.ws.removeEventListener?.('error', onError);
-          }
-        };
-        if (typeof this.ws.addEventListener === 'function') {
-          this.ws.addEventListener('open', onOpen);
-          this.ws.addEventListener('close', onClose);
-          this.ws.addEventListener('error', onError);
-        } else {
-          const origOpen = this.ws.onopen;
-          this.ws.onopen = (e) => {
-            if (origOpen) origOpen(e);
-            onOpen();
-          };
-          const origClose = this.ws.onclose;
-          this.ws.onclose = (e) => {
-            if (origClose) origClose(e);
-            onClose(e);
-          };
-        }
-        return;
-      }
+    // 2. If a connection is already in progress, return the existing Promise (no chained listeners)
+    if (this.connectPromise) {
+      return this.connectPromise;
+    }
 
+    this.connectPromise = new Promise((resolve, reject) => {
       const WsClass = typeof WebSocket !== 'undefined' ? WebSocket : globalThis.WebSocket;
       if (!WsClass) {
+        this.connectPromise = null;
         return reject(new Error('WebSocket is not supported in this environment'));
       }
+
+      let settled = false;
+      let connectionTimer = null;
+
+      const finish = (err = null) => {
+        if (settled) return;
+        settled = true;
+        if (connectionTimer) {
+          clearTimeout(connectionTimer);
+          connectionTimer = null;
+        }
+        this.connectPromise = null;
+        if (err) {
+          reject(err);
+        } else {
+          resolve();
+        }
+      };
 
       try {
         this.ws = new WsClass(url);
       } catch (err) {
-        return reject(err);
+        return finish(err);
       }
 
-      let settled = false;
-      const connectionTimer = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          try {
-            this.ws?.close();
-          } catch {
-            // ignore
-          }
-          reject(new Error('Signaling server connection timed out'));
+      connectionTimer = setTimeout(() => {
+        try {
+          this.ws?.close();
+        } catch {
+          // ignore
         }
+        finish(new Error('Signaling server connection timed out'));
       }, 10000);
 
       this.ws.onopen = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(connectionTimer);
-
         this.isConnected = true;
         this.reconnectAttempts = 0;
         try {
@@ -198,24 +245,22 @@ export class SignalingClient {
           }
         }
 
-        resolve();
+        finish();
       };
 
       this.ws.onclose = (event) => {
         this.isConnected = false;
         if (!settled) {
-          settled = true;
-          clearTimeout(connectionTimer);
-          reject(new Error(`WebSocket closed before connecting (code: ${event.code})`));
+          finish(new Error(`WebSocket closed before connecting (code: ${event.code})`));
           return;
         }
 
         debugLogger.logStateChange('WS', 'CLOSED', { code: event.code, reason: event.reason || 'none' }, null, this);
-        this.emit('disconnected', { code: event.code, reason: event.reason });
-
-        // Safe bounded reconnection attempt if not explicitly closed
-        if (!this.explicitClose && this.reconnectAttempts < this.maxReconnectAttempts) {
-          this.scheduleReconnect();
+        if (!this.isEnding && !this.explicitClose) {
+          this.emit('disconnected', { code: event.code, reason: event.reason });
+          if (this.reconnectAttempts < this.maxReconnectAttempts) {
+            this.scheduleReconnect();
+          }
         }
       };
 
@@ -223,9 +268,7 @@ export class SignalingClient {
         debugLogger.logStateChange('WS', 'ERROR', err?.message || 'WebSocket error', null, this);
         this.emit('error', err);
         if (!settled) {
-          settled = true;
-          clearTimeout(connectionTimer);
-          reject(new Error(err?.message || 'WebSocket connection error'));
+          finish(new Error(err?.message || 'WebSocket connection error'));
         }
       };
 
@@ -233,6 +276,8 @@ export class SignalingClient {
         this.handleMessage(event.data);
       };
     });
+
+    return this.connectPromise;
   }
 
   /**
@@ -367,12 +412,28 @@ export class SignalingClient {
         this.emit('roomClosed', message);
         break;
 
+      case 'room:keepalive-ack':
+        this.emit('keepaliveAck', message);
+        break;
+
+      case 'room:expiry-warning':
+        this.emit('expiryWarning', message);
+        break;
+
+      case 'room:extended':
+        this.emit('roomExtended', message);
+        break;
+
+      case 'room:invite-renewed':
+        this.emit('inviteRenewed', message);
+        break;
+
       case 'room:expired':
         this.emit('roomExpired', message);
         break;
 
       case 'room:error':
-        if (['INVALID_ROOM', 'INVALID_TOKEN', 'INVALID_REJOIN', 'ROOM_EXPIRED', 'ROOM_FULL', 'TOKEN_USED'].includes(message.code)) {
+        if (['INVALID_ROOM', 'INVALID_TOKEN', 'INVALID_REJOIN', 'ROOM_EXPIRED', 'ROOM_FULL', 'TOKEN_USED', 'SESSION_MOVED_ON'].includes(message.code)) {
           this.clearActiveSession();
         }
         this.emit('roomError', message);
@@ -533,8 +594,54 @@ export class SignalingClient {
   }
 
   /**
-   * Start a fresh session: cancels reconnect timers, clears activeSession, resets intentionalClose flag,
-   * cleanly closes any old socket, opens a fresh WebSocket, waits for onopen, and sends room:create once.
+   * End session idempotently: cancels timers, clears session, sends room:close or room:leave if open,
+   * detaches all socket listeners, and closes socket without triggering reconnect or cascading events.
+   * Guarded by isEnding flag to ensure idempotency and non-reentrancy.
+   * @param {string} [reason='user_ended']
+   * @returns {Promise<void>}
+   */
+  async endSession(reason = 'user_ended') {
+    if (this.isEnding) return;
+    this.isEnding = true;
+    this.explicitClose = true;
+
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.reconnectAttempts = 0;
+    this.clearActiveSession();
+
+    if (this.ws) {
+      const socket = this.ws;
+      this.ws = null;
+      try {
+        if (socket.readyState === 1 /* OPEN */) {
+          try {
+            const type = this.activeSession?.isOwner ? 'room:close' : 'room:leave';
+            socket.send(JSON.stringify({ type, version: 1, reason }));
+          } catch {
+            // ignore send failure during teardown
+          }
+        }
+        socket.onopen = null;
+        socket.onclose = null;
+        socket.onerror = null;
+        socket.onmessage = null;
+        socket.close();
+      } catch {
+        // ignore
+      }
+    }
+
+    this.connectPromise = null;
+    this.isConnected = false;
+    this.isEnding = false;
+  }
+
+  /**
+   * Start a fresh session: strictly sequential teardown of any previous session first,
+   * opens a fresh WebSocket, waits for onopen, and sends room:create once.
    * @param {string} [deviceName]
    * @param {string} [url]
    * @param {boolean} [requirePin=false]
@@ -542,38 +649,19 @@ export class SignalingClient {
    * @returns {Promise<void>}
    */
   async startFreshSession(deviceName, url = null, requirePin = false, pin = null) {
-    this.clearActiveSession();
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-    this.reconnectAttempts = 0;
+    // 1. Strictly teardown any active session first and wait for completion
+    await this.endSession('start_fresh_session');
+
     this.explicitClose = false;
-
-    // Force close any existing socket and remove handlers to avoid side effects
-    if (this.ws) {
-      try {
-        this.ws.onopen = null;
-        this.ws.onclose = null;
-        this.ws.onerror = null;
-        this.ws.onmessage = null;
-        this.ws.close();
-      } catch {
-        // ignore
-      }
-      this.ws = null;
-    }
-    this.isConnected = false;
-
     const targetUrl = url || this.serverUrl;
     if (!targetUrl) {
       throw new Error('Signaling server URL is not configured');
     }
 
-    // Connect fresh socket and WAIT for onopen
+    // 2. Connect fresh socket and WAIT for onopen
     await this.connect(targetUrl);
 
-    // Send room:create once on the fresh open socket
+    // 3. Send room:create once on the fresh open socket
     this.createRoom(deviceName, requirePin, pin);
   }
 
@@ -582,24 +670,6 @@ export class SignalingClient {
    * Does NOT wipe event subscribers so UI hooks remain registered.
    */
   disconnect() {
-    this.explicitClose = true;
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-    if (this.ws) {
-      try {
-        this.ws.onopen = null;
-        this.ws.onclose = null;
-        this.ws.onerror = null;
-        this.ws.onmessage = null;
-        this.ws.close();
-      } catch {
-        // ignore
-      }
-      this.ws = null;
-    }
-    this.isConnected = false;
-    this.reconnectAttempts = 0;
+    this.endSession('disconnect');
   }
 }

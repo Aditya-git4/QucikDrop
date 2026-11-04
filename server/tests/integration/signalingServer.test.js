@@ -494,7 +494,9 @@ describe('Signaling Server Integration', () => {
 
   it('grace expiry destroys the room and notifies the other peer', async () => {
     const oldGrace = roomManager.roomReconnectGraceMs;
+    const oldConnectedGrace = roomManager.connectedRoomReconnectGraceMs;
     roomManager.roomReconnectGraceMs = 80; // 80ms grace period
+    roomManager.connectedRoomReconnectGraceMs = 80;
 
     try {
       const wsA = new WebSocket(wsUrl, { headers: { origin: 'http://localhost:5173' } });
@@ -527,6 +529,7 @@ describe('Signaling Server Integration', () => {
       wsA.close();
     } finally {
       roomManager.roomReconnectGraceMs = oldGrace;
+      roomManager.connectedRoomReconnectGraceMs = oldConnectedGrace;
     }
   });
 

@@ -48,10 +48,29 @@ export function isOriginAllowed(
     return true;
   }
 
-  // Same-origin match against the Host header of this deployed service
-  if (requestHost) {
-    if (origin === `https://${requestHost}` || origin === `http://${requestHost}`) {
-      return true;
+  // Same-origin match against the Host header of this deployed service.
+  // Validate host syntax and ensure untrusted Host headers cannot spoof origins.
+  if (requestHost && typeof requestHost === 'string') {
+    const cleanHost = requestHost.trim();
+    if (/^[a-zA-Z0-9.-]+(:\d+)?$/.test(cleanHost)) {
+      if (allowedOrigins && allowedOrigins.length > 0) {
+        // If allowedOrigins is configured, requestHost must match an allowed origin host
+        const isHostAllowed = allowedOrigins.some((ao) => {
+          try {
+            return new URL(ao).host === cleanHost;
+          } catch {
+            return false;
+          }
+        });
+        if (isHostAllowed && (origin === `https://${cleanHost}` || origin === `http://${cleanHost}`)) {
+          return true;
+        }
+      } else {
+        // If allowedOrigins is empty (fallback), allow origin matching the valid Host header
+        if (origin === `https://${cleanHost}` || origin === `http://${cleanHost}`) {
+          return true;
+        }
+      }
     }
   }
 

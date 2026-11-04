@@ -44,7 +44,8 @@ export function RoomSidebar({
   connectionStats,
   expiresAt,
   transfers = [],
-  onCloseMobileSheet
+  onCloseMobileSheet,
+  onRenewInvite = null
 }) {
   const qrCanvasRef = useRef(null);
   const [timeLeft, setTimeLeft] = useState('');
@@ -481,6 +482,16 @@ export function RoomSidebar({
               </div>
             </div>
           </div>
+          {isOwner && onRenewInvite && isPeerReconnecting && (
+            <button
+              type="button"
+              onClick={onRenewInvite}
+              className="btn btn-secondary btn-renew-sidebar"
+              style={{ width: '100%', marginTop: '10px', fontSize: '0.78rem', height: '32px' }}
+            >
+              Invite another device
+            </button>
+          )}
         </div>
       )}
     </aside>

@@ -20,9 +20,13 @@ export const config = {
   isProduction: process.env.NODE_ENV === 'production',
 
   // Room lifecycle
-  roomTtlMs: parseInt(process.env.ROOM_TTL_MS || '600000', 10), // 10 minutes default
-  maxRoomLifetimeMs: parseInt(process.env.MAX_ROOM_LIFETIME_MS || '3600000', 10), // 1 hour max
-  roomReconnectGraceMs: parseInt(process.env.ROOM_RECONNECT_GRACE_MS || '60000', 10), // 60 seconds grace period
+  roomTtlMs: parseInt(process.env.ROOM_TTL_MS || '600000', 10), // 10 minutes default (waiting room)
+  connectedRoomTtlMs: parseInt(process.env.CONNECTED_ROOM_TTL_MS || '1800000', 10), // 30 minutes for connected room
+  maxRoomLifetimeMs: parseInt(process.env.MAX_ROOM_LIFETIME_MS || '7200000', 10), // 2 hours max lifetime
+  roomReconnectGraceMs: parseInt(process.env.ROOM_RECONNECT_GRACE_MS || '60000', 10), // 60 seconds grace period (unconnected)
+  connectedRoomReconnectGraceMs: parseInt(process.env.CONNECTED_ROOM_RECONNECT_GRACE_MS || '300000', 10), // 5 minutes grace period (connected)
+  roomWarningLeadTimeMs: parseInt(process.env.ROOM_WARNING_LEAD_TIME_MS || '120000', 10), // 2 minutes before room expiry
+  roomExtendDurationMs: parseInt(process.env.ROOM_EXTEND_DURATION_MS || '900000', 10), // 15 minutes extension
   maxRooms: parseInt(process.env.MAX_ROOMS || '100', 10),
 
   // Message & payload limits
@@ -39,6 +43,7 @@ export const config = {
   rateLimitMaxJoins: parseInt(process.env.RATE_LIMIT_MAX_JOINS || '15', 10),
   rateLimitMaxMessages: parseInt(process.env.RATE_LIMIT_MAX_MESSAGES || '60', 10),
   rateLimitMaxRtc: parseInt(process.env.RATE_LIMIT_MAX_RTC || '120', 10),
+  rateLimitMaxFileMessages: parseInt(process.env.RATE_LIMIT_MAX_FILE_MESSAGES || '120', 10),
 
   // Security controls
   requireJoinApproval: process.env.REQUIRE_JOIN_APPROVAL === 'true',

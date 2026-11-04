@@ -13,6 +13,7 @@ export function useSignaling() {
   const [connectionStatus, setConnectionStatus] = useState('disconnected'); // disconnected, connecting, connected
   const [roomStatus, setRoomStatus] = useState('idle'); // idle, waiting, connecting, pending_approval, waiting_pin, connected, denied, closed, expired, error
   const [isPeerReconnecting, setIsPeerReconnecting] = useState(false);
+  const [peerGraceDeadline, setPeerGraceDeadline] = useState(null);
   const [roomId, setRoomId] = useState(null);
   const [joinToken, setJoinToken] = useState(null);
   const [peerId, setPeerId] = useState(null);
@@ -38,9 +39,11 @@ export function useSignaling() {
   const [pinError, setPinError] = useState(null);
   const [pinAttemptsRemaining, setPinAttemptsRemaining] = useState(null);
   const [joinDenied, setJoinDenied] = useState(false);
+  const [expiryWarning, setExpiryWarning] = useState(null); // { expiresInMs: number, expiresAt: number } | null
 
   const clientRef = useRef(null);
   const roomKeyRef = useRef(null);
+  const isEndingRef = useRef(false);
 
   // Initialize client singleton
   if (!clientRef.current) {
@@ -168,19 +171,34 @@ export function useSignaling() {
       setPendingJoinRequest(null);
     };
 
-    const handlePeerDisconnected = () => {
+    const handlePeerDisconnected = (msg) => {
       // Peer temporarily disconnected -> enter grace period without error
       setIsPeerReconnecting(true);
+      const deadline = msg?.graceExpiresAt || (Date.now() + (msg?.gracePeriodMs || 300000));
+      setPeerGraceDeadline(deadline);
     };
 
     const handlePeerReconnected = (msg) => {
       setIsPeerReconnecting(false);
+      setPeerGraceDeadline(null);
       if (msg?.deviceName) {
         setPeerDeviceName(msg.deviceName);
       }
     };
 
+    const handleInviteRenewed = (msg) => {
+      setJoinToken(msg.joinToken);
+      if (msg.expiresAt) {
+        setExpiresAt(msg.expiresAt);
+      }
+      setIsPeerReconnecting(false);
+      setPeerGraceDeadline(null);
+      setRoomStatus('waiting');
+      setPeerDeviceName(null);
+    };
+
     const handlePeerLeft = () => {
+      if (isEndingRef.current) return;
       setIsPeerReconnecting(false);
       setRoomStatus('closed');
       setErrorMessage('The other device has left the room. The room has been closed.');
@@ -203,6 +221,7 @@ export function useSignaling() {
     };
 
     const handleRoomClosed = (msg) => {
+      if (isEndingRef.current) return;
       setIsPeerReconnecting(false);
       setRoomStatus('closed');
       const reasonText = msg.reason === 'closed_by_owner' 
@@ -218,11 +237,33 @@ export function useSignaling() {
     };
 
     const handleRoomExpired = () => {
+      if (isEndingRef.current) return;
       setIsPeerReconnecting(false);
       setRoomStatus('expired');
+      setExpiryWarning(null);
       setErrorMessage('This temporary room has expired.');
       if (roomId) clearRoomSession(roomId);
       client.clearActiveSession();
+    };
+
+    const handleKeepaliveAck = (msg) => {
+      if (msg?.expiresAt) {
+        setExpiresAt(msg.expiresAt);
+      }
+    };
+
+    const handleExpiryWarning = (msg) => {
+      setExpiryWarning({
+        expiresInMs: msg.expiresInMs || 120000,
+        expiresAt: msg.expiresAt || (Date.now() + 120000)
+      });
+    };
+
+    const handleRoomExtended = (msg) => {
+      if (msg?.expiresAt) {
+        setExpiresAt(msg.expiresAt);
+      }
+      setExpiryWarning(null);
     };
 
     const handleRoomError = (msg) => {
@@ -262,6 +303,72 @@ export function useSignaling() {
         client.clearActiveSession();
         return;
       }
+      if (msg?.code === 'TOKEN_USED') {
+        setIsJoinPending(false);
+        setPendingRequestId(null);
+        setRoomStatus('error');
+        setErrorCode('TOKEN_USED');
+        setErrorMessage("This link has already been used. Ask the host to tap 'Invite another device' for a fresh QR.");
+        const targetSessionRoomId = client.activeSession?.roomId || roomId;
+        clearRoomSession(targetSessionRoomId);
+        client.clearActiveSession();
+        return;
+      }
+      if (msg?.code === 'ROOM_FULL') {
+        setIsJoinPending(false);
+        setPendingRequestId(null);
+        setRoomStatus('error');
+        setErrorCode('ROOM_FULL');
+        setErrorMessage("This room is currently in use.");
+        const targetSessionRoomId = client.activeSession?.roomId || roomId;
+        clearRoomSession(targetSessionRoomId);
+        client.clearActiveSession();
+        return;
+      }
+      if (msg?.code === 'ROOM_EXPIRED') {
+        setIsJoinPending(false);
+        setPendingRequestId(null);
+        setRoomStatus('expired');
+        setErrorCode('ROOM_EXPIRED');
+        setErrorMessage("This session expired.");
+        const targetSessionRoomId = client.activeSession?.roomId || roomId;
+        clearRoomSession(targetSessionRoomId);
+        client.clearActiveSession();
+        return;
+      }
+      if (msg?.code === 'INVALID_ROOM') {
+        setIsJoinPending(false);
+        setPendingRequestId(null);
+        setRoomStatus('error');
+        setErrorCode('INVALID_ROOM');
+        setErrorMessage("Room not found. Check the link or start a new room.");
+        const targetSessionRoomId = client.activeSession?.roomId || roomId;
+        clearRoomSession(targetSessionRoomId);
+        client.clearActiveSession();
+        return;
+      }
+      if (msg?.code === 'SESSION_MOVED_ON') {
+        setIsJoinPending(false);
+        setPendingRequestId(null);
+        setRoomStatus('closed');
+        setErrorCode('SESSION_MOVED_ON');
+        setErrorMessage("This session has moved on. The host may have invited another device.");
+        const targetSessionRoomId = client.activeSession?.roomId || roomId;
+        clearRoomSession(targetSessionRoomId);
+        client.clearActiveSession();
+        return;
+      }
+      if (msg?.code === 'INVALID_REJOIN') {
+        setIsJoinPending(false);
+        setPendingRequestId(null);
+        setRoomStatus('closed');
+        setErrorCode('INVALID_REJOIN');
+        setErrorMessage("Session timed out while you were away.");
+        const targetSessionRoomId = client.activeSession?.roomId || roomId;
+        clearRoomSession(targetSessionRoomId);
+        client.clearActiveSession();
+        return;
+      }
       setErrorCode(msg.code);
       setErrorMessage(msg.message || 'An error occurred.');
       if (['INVALID_ROOM', 'INVALID_TOKEN', 'INVALID_REJOIN', 'ROOM_EXPIRED', 'ROOM_FULL', 'TOKEN_USED'].includes(msg.code)) {
@@ -290,6 +397,10 @@ export function useSignaling() {
     client.on('roomClosed', handleRoomClosed);
     client.on('roomExpired', handleRoomExpired);
     client.on('roomError', handleRoomError);
+    client.on('keepaliveAck', handleKeepaliveAck);
+    client.on('expiryWarning', handleExpiryWarning);
+    client.on('roomExtended', handleRoomExtended);
+    client.on('inviteRenewed', handleInviteRenewed);
 
     return () => {
       client.off('connected', handleConnected);
@@ -310,9 +421,43 @@ export function useSignaling() {
       client.off('roomClosed', handleRoomClosed);
       client.off('roomExpired', handleRoomExpired);
       client.off('roomError', handleRoomError);
+      client.off('keepaliveAck', handleKeepaliveAck);
+      client.off('expiryWarning', handleExpiryWarning);
+      client.off('roomExtended', handleRoomExtended);
+      client.off('inviteRenewed', handleInviteRenewed);
       client.disconnect();
     };
   }, [client]);
+
+  // Application-level room keepalive (every 30s) while in an active room session
+  useEffect(() => {
+    if (roomStatus !== 'connected' && roomStatus !== 'waiting') return;
+    const interval = setInterval(() => {
+      client.sendKeepalive();
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [client, roomStatus]);
+
+  // Periodic local countdown check for 2-minute session expiry warning
+  useEffect(() => {
+    if (!expiresAt || roomStatus !== 'connected') {
+      setExpiryWarning(null);
+      return;
+    }
+
+    const checkWarning = () => {
+      const remaining = expiresAt - Date.now();
+      if (remaining <= 120000 && remaining > 0) {
+        setExpiryWarning((prev) => prev || { expiresInMs: remaining, expiresAt });
+      } else if (remaining > 120000) {
+        setExpiryWarning(null);
+      }
+    };
+
+    checkWarning();
+    const interval = setInterval(checkWarning, 5000);
+    return () => clearInterval(interval);
+  }, [expiresAt, roomStatus]);
 
   /** Ensure WebSocket is connected before sending action */
   const ensureConnected = useCallback(async () => {
@@ -362,8 +507,22 @@ export function useSignaling() {
       const wsUrl = getWebSocketUrl();
       await client.startFreshSession(name, wsUrl, requirePin, pin);
     } catch (err) {
+      console.error('Signaling session error:', err);
       setRoomStatus('error');
-      setErrorMessage(err.message || 'Failed to connect to signaling server');
+      const rawMsg = err?.message || '';
+      const isKnownFriendly = [
+        'Room not found',
+        'This session expired',
+        'This room is currently in use',
+        'This link has already been used',
+        'Session timed out'
+      ].some((k) => rawMsg.includes(k));
+
+      setErrorMessage(
+        isKnownFriendly
+          ? rawMsg
+          : 'Something went wrong while starting a new session.'
+      );
     }
   }, [client, myDeviceName]);
 
@@ -530,43 +689,73 @@ export function useSignaling() {
     setRoomStatus('closed');
   }, [client, roomId]);
 
+  /**
+   * Idempotent, non-reentrant session teardown.
+   * Guarantees that socket events during teardown do not trigger cascading resets.
+   */
+  const endSession = useCallback(async (reason = 'user_ended') => {
+    if (isEndingRef.current) return;
+    isEndingRef.current = true;
+
+    try {
+      const currentRoomId = roomId || client.activeSession?.roomId;
+      if (currentRoomId) {
+        clearRoomSession(currentRoomId);
+      }
+      roomKeyRef.current = null;
+      setRoomKey(null);
+
+      // Cleanly teardown socket on client without triggering events
+      await client.endSession(reason);
+
+      // Reset state machine to idle
+      setRoomStatus('idle');
+      setRoomId(null);
+      setJoinToken(null);
+      setPeerId(null);
+      setIsOwner(false);
+      setPeerDeviceName(null);
+      setExpiresAt(null);
+      setIceServers(null);
+      setMessages([]);
+      setErrorMessage(null);
+      setErrorCode(null);
+      setIsPeerReconnecting(false);
+      setPendingJoinRequest(null);
+      setIsJoinPending(false);
+      setPendingRequestId(null);
+      setRequirePin(false);
+      setRoomPin(null);
+      setPinRequired(false);
+      setPinError(null);
+      setPinAttemptsRemaining(null);
+      setJoinDenied(false);
+      setExpiryWarning(null);
+      setPeerGraceDeadline(null);
+    } finally {
+      isEndingRef.current = false;
+    }
+  }, [client, roomId]);
+
   /** Reset all room state */
   const reset = useCallback(() => {
-    if (roomId) {
-      clearRoomSession(roomId);
-    }
-    roomKeyRef.current = null;
-    setRoomKey(null);
-    client.clearActiveSession();
-    client.disconnect();
-    setRoomStatus('idle');
-    setRoomId(null);
-    setJoinToken(null);
-    setPeerId(null);
-    setIsOwner(false);
-    setPeerDeviceName(null);
-    setExpiresAt(null);
-    setIceServers(null);
-    setMessages([]);
-    setErrorMessage(null);
-    setErrorCode(null);
-    setIsPeerReconnecting(false);
-    setPendingJoinRequest(null);
-    setIsJoinPending(false);
-    setPendingRequestId(null);
-    setRequirePin(false);
-    setRoomPin(null);
-    setPinRequired(false);
-    setPinError(null);
-    setPinAttemptsRemaining(null);
-    setJoinDenied(false);
-  }, [client, roomId]);
+    endSession('reset');
+  }, [endSession]);
+
+  const extendSession = useCallback(() => {
+    client.extendRoom();
+  }, [client]);
+
+  const renewInvite = useCallback(() => {
+    client.renewInvite();
+  }, [client]);
 
   return {
     signalingClient: client,
     connectionStatus,
     roomStatus,
     isPeerReconnecting,
+    peerGraceDeadline,
     roomId,
     joinToken,
     peerId,
@@ -589,6 +778,7 @@ export function useSignaling() {
     pinError,
     pinAttemptsRemaining,
     joinDenied,
+    expiryWarning,
     // Actions
     createRoom,
     joinRoom,
@@ -596,6 +786,7 @@ export function useSignaling() {
     sendMessage,
     closeRoom,
     leaveRoom,
+    endSession,
     reset,
     startFreshSession,
     setMyDeviceName,
@@ -603,6 +794,8 @@ export function useSignaling() {
     denyJoinRequest,
     cancelJoinRequest,
     submitPin,
-    retryJoin
+    retryJoin,
+    extendSession,
+    renewInvite
   };
 }

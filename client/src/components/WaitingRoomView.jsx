@@ -57,7 +57,7 @@ export function WaitingRoomView({
       canvasRef.current,
       invitationUrl,
       {
-        width: 240,
+        width: 200,
         margin: 1,
         color: {
           dark: '#090a0f',
@@ -124,7 +124,7 @@ export function WaitingRoomView({
         <div className="waiting-qr-card">
           <div className="qr-accent-halo" />
           <div className="waiting-qr-frame">
-            <canvas ref={canvasRef} width="240" height="240" />
+            <canvas ref={canvasRef} width="200" height="200" />
             <div className="qr-scan-line" aria-hidden="true" />
           </div>
           <span className="qr-scan-caption">Scan with your phone's camera</span>

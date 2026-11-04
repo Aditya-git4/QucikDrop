@@ -6,7 +6,8 @@ import {
   generatePeerId,
   hashToken,
   verifyToken,
-  sanitizeDeviceName
+  sanitizeDeviceName,
+  generatePin
 } from '../../src/security/tokenUtils.js';
 
 describe('tokenUtils', () => {
@@ -70,5 +71,16 @@ describe('tokenUtils', () => {
     const longName = 'A'.repeat(50);
     const sanitized = sanitizeDeviceName(longName);
     assert.equal(sanitized.length, 40);
+  });
+
+  it('generates cryptographically secure 4-digit PINs within 1000..9999 range', () => {
+    for (let i = 0; i < 50; i++) {
+      const pin = generatePin();
+      assert.equal(typeof pin, 'string');
+      assert.equal(pin.length, 4);
+      assert.match(pin, /^[1-9]\d{3}$/);
+      const num = parseInt(pin, 10);
+      assert.ok(num >= 1000 && num <= 9999);
+    }
   });
 });

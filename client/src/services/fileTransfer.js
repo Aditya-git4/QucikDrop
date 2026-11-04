@@ -1,4 +1,4 @@
-import { sanitizeFileName } from '../utils/fileUtils.js';
+import { sanitizeFileName, getSafeBlobMimeType } from '../utils/fileUtils.js';
 import { createSha256Incremental } from '../utils/cryptoUtils.js';
 import { debugLogger } from '../utils/debugLogger.js';
 
@@ -30,6 +30,8 @@ export class FileTransferManager {
   constructor(peerConnection, signalingClient = null) {
     this.peerConnection = peerConnection;
     this.signalingClient = signalingClient;
+    /** @type {Set<string>} Track created blob URLs to safely revoke upon destroy */
+    this.createdBlobUrls = new Set();
 
     /** @type {number} Per-sender monotonic stream ID counter */
     this.nextStreamId = 1;
@@ -199,6 +201,15 @@ export class FileTransferManager {
     }
     this.activeSends.clear();
     this.listeners.clear();
+
+    if (typeof URL !== 'undefined' && URL.revokeObjectURL && this.createdBlobUrls) {
+      for (const url of this.createdBlobUrls) {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {}
+      }
+      this.createdBlobUrls.clear();
+    }
   }
 
   /**
@@ -1323,8 +1334,12 @@ export class FileTransferManager {
     if (chunks.length > 0) {
       blobParts.push(new Blob(chunks));
     }
-    const finalBlob = new Blob(blobParts, { type: mimeType });
+    const safeMime = getSafeBlobMimeType(mimeType, fileName);
+    const finalBlob = new Blob(blobParts, { type: safeMime });
     const downloadUrl = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(finalBlob) : null;
+    if (downloadUrl && this.createdBlobUrls) {
+      this.createdBlobUrls.add(downloadUrl);
+    }
 
     // Final ACK credit on completion
     if (receiveRecord.transport === 'websocket' && (receiveRecord.lastAckedBytes || 0) < receiveRecord.receivedBytes) {

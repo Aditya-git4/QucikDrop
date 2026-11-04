@@ -1,7 +1,25 @@
 import JSZip from 'jszip';
 
+// Windows DOS reserved device names
+const WINDOWS_RESERVED_NAMES = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$/i;
+
+// Dangerous MIME patterns that execute active scripts or markup in browser origins
+const DANGEROUS_MIME_PATTERNS = [
+  /^text\/html/i,
+  /^application\/(x-)?(xhtml\+xml|xml)/i,
+  /^text\/xml/i,
+  /^application\/(x-)?(javascript|ecmascript)/i,
+  /^text\/(javascript|ecmascript)/i,
+  /^image\/svg\+xml/i,
+  /^application\/(x-)?(msdownload|sh|csh|bat|cmd|x-msdos-program|x-executable)/i
+];
+
+// Dangerous file extensions associated with executable content or scripts
+const DANGEROUS_EXTENSIONS = /\.(html?|xhtml|xht|svg|xml|js|mjs|cjs|vbs|exe|bat|cmd|msi|scr|sh|bash|ps1|hta|wsf)$/i;
+
 /**
- * Sanitize a filename to prevent path traversal, control character injection, or filesystem issues.
+ * Sanitize a filename to prevent path traversal, control character injection,
+ * right-to-left override spoofing, Windows reserved DOS device names, or filesystem errors.
  * Preserves the file extension and limits length to 100 characters.
  * @param {string} rawName
  * @returns {string}
@@ -11,18 +29,26 @@ export function sanitizeFileName(rawName) {
     return 'downloaded_file.bin';
   }
 
-  // Remove directory separators and path traversal
+  // 1. Remove directory separators, traversal, ASCII control chars, and Unicode bidirectional override spoofing characters
   let clean = rawName
     .replace(/[/\\]/g, '_')
     .replace(/\.\.+/g, '.')
-    .replace(/[\x00-\x1F\x7F]/g, '')
+    .replace(/[\x00-\x1F\x7F\u200E-\u200F\u202A-\u202E\u2066-\u2069]/g, '')
     .trim();
+
+  // 2. Strip trailing dots and spaces that bypass extension checks on Windows
+  clean = clean.replace(/[\s.]+$/, '');
 
   if (!clean || clean === '.') {
     return 'downloaded_file.bin';
   }
 
-  // Preserve extension while shortening long names
+  // 3. Neutralize Windows reserved device names (CON, PRN, AUX, NUL, COM1-9, LPT1-9)
+  if (WINDOWS_RESERVED_NAMES.test(clean)) {
+    clean = `_${clean}`;
+  }
+
+  // 4. Preserve extension while shortening long names to 100 chars
   if (clean.length > 100) {
     const extIndex = clean.lastIndexOf('.');
     if (extIndex > 0 && extIndex > clean.length - 15) {
@@ -35,6 +61,34 @@ export function sanitizeFileName(rawName) {
   }
 
   return clean;
+}
+
+/**
+ * Return a safe MIME type for client-side Blob creation.
+ * Active executable markup/scripts (HTML, SVG, JavaScript, executables) are coerced to
+ * 'application/octet-stream' to prevent same-origin DOM XSS when blob URLs are opened or navigated to.
+ * Safe media (JPEG, PNG, WebP, GIF, audio/*, video/*, PDF, text/plain) are preserved.
+ *
+ * @param {string | undefined | null} declaredMimeType
+ * @param {string} [fileName='']
+ * @returns {string}
+ */
+export function getSafeBlobMimeType(declaredMimeType, fileName = '') {
+  if (fileName && DANGEROUS_EXTENSIONS.test(fileName)) {
+    return 'application/octet-stream';
+  }
+
+  if (typeof declaredMimeType === 'string' && declaredMimeType.trim()) {
+    const trimmed = declaredMimeType.trim().toLowerCase();
+    for (const pattern of DANGEROUS_MIME_PATTERNS) {
+      if (pattern.test(trimmed)) {
+        return 'application/octet-stream';
+      }
+    }
+    return declaredMimeType.trim();
+  }
+
+  return 'application/octet-stream';
 }
 
 /**
@@ -252,6 +306,7 @@ export async function readDeviceClipboard() {
 
 /**
  * Bundle multiple completed file transfers into a single ZIP archive and trigger instant download.
+ * Sanitizes archive name and automatically deduplicates duplicate filenames in the batch.
  * @param {Array<{ fileName: string, downloadUrl: string }>} fileList
  * @param {string} [archiveName]
  * @param {(percent: number) => void} [onProgress]
@@ -264,13 +319,31 @@ export async function downloadAllAsZip(
   if (!fileList || fileList.length === 0) return;
 
   const zip = new JSZip();
+  const usedNames = new Set();
 
   for (let i = 0; i < fileList.length; i++) {
     const item = fileList[i];
     try {
       const response = await fetch(item.downloadUrl);
       const blob = await response.blob();
-      const safeName = sanitizeFileName(item.fileName || `file-${i + 1}`);
+      let safeName = sanitizeFileName(item.fileName || `file-${i + 1}`);
+
+      // Deduplicate filenames inside the archive to prevent silent overwriting
+      const lower = safeName.toLowerCase();
+      if (usedNames.has(lower)) {
+        const extIndex = safeName.lastIndexOf('.');
+        const base = extIndex > 0 ? safeName.slice(0, extIndex) : safeName;
+        const ext = extIndex > 0 ? safeName.slice(extIndex) : '';
+        let counter = 1;
+        let candidate = `${base} (${counter})${ext}`;
+        while (usedNames.has(candidate.toLowerCase())) {
+          counter++;
+          candidate = `${base} (${counter})${ext}`;
+        }
+        safeName = candidate;
+      }
+      usedNames.add(safeName.toLowerCase());
+
       zip.file(safeName, blob);
     } catch (err) {
       console.error(`Failed to pack file "${item.fileName}" into ZIP:`, err);
@@ -286,5 +359,11 @@ export async function downloadAllAsZip(
     }
   );
 
-  triggerDownload(zipBlob, archiveName);
+  const safeArchiveName = sanitizeFileName(
+    typeof archiveName === 'string' && archiveName.endsWith('.zip')
+      ? archiveName
+      : `${archiveName || 'QuickDrop-Archive'}.zip`
+  );
+
+  triggerDownload(zipBlob, safeArchiveName);
 }

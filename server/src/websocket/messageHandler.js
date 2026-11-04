@@ -12,7 +12,8 @@ import {
   validateRtcMessage,
   validateJoinApprove,
   validateJoinDeny,
-  validateCancelJoin
+  validateCancelJoin,
+  validateFileMessage
 } from './messageSchemas.js';
 
 /**
@@ -248,6 +249,80 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
       reason: 'heartbeat_pong_sent'
     });
     return sendJson(ws, { type: 'pong', version: 1 });
+  }
+
+  // Handle application-level room keepalive
+  if (type === 'room:keepalive') {
+    const binding = roomManager.getSocketBinding(ws);
+    if (binding) {
+      roomManager.touchActivity(binding.roomId);
+      const room = roomManager.getRoom(binding.roomId);
+      return sendJson(ws, {
+        type: 'room:keepalive-ack',
+        version: 1,
+        expiresAt: room ? room.expiresAt : Date.now()
+      });
+    }
+    return sendJson(ws, {
+      type: 'room:keepalive-ack',
+      version: 1,
+      expiresAt: Date.now()
+    });
+  }
+
+  // Handle room session extension (+15m)
+  if (type === 'room:extend') {
+    const binding = roomManager.getSocketBinding(ws);
+    if (!binding) {
+      return sendError(ws, ErrorCodes.NOT_AUTHORIZED, 'You must be in an active room to extend it');
+    }
+    try {
+      const result = roomManager.extendRoom(binding.roomId, binding.peerId);
+      const room = roomManager.getRoom(binding.roomId);
+      if (room) {
+        for (const member of room.members.values()) {
+          if (member.ws && member.ws.readyState === 1 /* OPEN */) {
+            sendJson(member.ws, {
+              type: 'room:extended',
+              version: 1,
+              expiresAt: result.expiresAt
+            });
+          }
+        }
+      }
+    } catch (err) {
+      sendError(ws, err.code || ErrorCodes.INTERNAL_ERROR, err.message);
+    }
+    return;
+  }
+
+  // Handle room invite renewal (replace guest slot and generate fresh join token)
+  if (type === 'room:renew-invite') {
+    const binding = roomManager.getSocketBinding(ws);
+    if (!binding) {
+      return sendError(ws, ErrorCodes.NOT_AUTHORIZED, 'You must be in an active room to renew the invitation');
+    }
+    try {
+      const { roomId, rawJoinToken, expiresAt } = roomManager.renewInvite(binding.roomId, binding.peerId);
+      logServerMessage({
+        roomId,
+        role: 'owner',
+        type: 'room:renew-invite',
+        isBinary: false,
+        size: msgSize,
+        outcome: 'handled',
+        reason: 'invite_renewed'
+      });
+      return sendJson(ws, {
+        type: 'room:invite-renewed',
+        version: 1,
+        roomId,
+        joinToken: rawJoinToken,
+        expiresAt
+      });
+    } catch (err) {
+      return sendError(ws, err.code || ErrorCodes.INTERNAL_ERROR, err.message);
+    }
   }
 
   // 1. CREATE ROOM
@@ -888,6 +963,37 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
 
   // 4b. FILE TRANSFER PROTOCOL RELAY (file:start, file:ready, file:complete, file:cancel, file:ack)
   if (type === 'file:start' || type === 'file:ready' || type === 'file:complete' || type === 'file:cancel' || type === 'file:ack') {
+    const isAck = type === 'file:ack';
+    const rateLimitAction = isAck ? 'file_ack' : 'file_signaling';
+    const rateLimitMax = isAck ? 10000 : (config.rateLimitMaxFileMessages || 120);
+
+    if (!defaultRateLimiter.isAllowed(peerId, rateLimitAction, rateLimitMax, config.rateLimitWindowMs)) {
+      logServerMessage({
+        roomId,
+        role: senderRole,
+        type,
+        isBinary: false,
+        size: msgSize,
+        outcome: 'rate-limited',
+        reason: `${rateLimitAction}_rate_limit_exceeded`
+      });
+      return sendError(ws, ErrorCodes.RATE_LIMITED, 'File signaling rate limit exceeded. Please slow down.');
+    }
+
+    const schemaError = validateFileMessage(data, type);
+    if (schemaError) {
+      logServerMessage({
+        roomId,
+        role: senderRole,
+        type,
+        isBinary: false,
+        size: msgSize,
+        outcome: 'rejected',
+        reason: schemaError
+      });
+      return sendError(ws, ErrorCodes.INVALID_MESSAGE, schemaError);
+    }
+
     if (room.status !== 'connected') {
       logServerMessage({
         roomId,

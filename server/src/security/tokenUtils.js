@@ -87,11 +87,12 @@ export function sanitizeDeviceName(name) {
 }
 
 /**
- * Generate a random 4-digit PIN string (e.g. '4821').
+ * Generate a cryptographically secure random 4-digit PIN string (e.g. '4821').
+ * Uses OS CSPRNG via crypto.randomInt to prevent PRNG state predictability.
  * @returns {string}
  */
 export function generatePin() {
-  return Math.floor(1000 + Math.random() * 9000).toString();
+  return crypto.randomInt(1000, 10000).toString();
 }
 
 /**

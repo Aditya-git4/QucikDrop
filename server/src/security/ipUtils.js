@@ -1,3 +1,5 @@
+import net from 'node:net';
+
 /**
  * IP utility functions for secure client IP extraction behind trusted reverse proxies (e.g. Render).
  *
@@ -6,14 +8,31 @@
  * 2. In a single-hop setup, Render appends the remote client IP as the LAST entry in X-Forwarded-For.
  *    Any earlier entries can be spoofed by the client, so taking parts[parts.length - 1] is safe.
  * 3. Strip IPv6-mapped IPv4 prefixes (::ffff:).
- * 4. Fall back to socket remoteAddress when header is absent.
- * 5. Provide maskIp for safe diagnostic logging without leaking full PII.
+ * 4. Fall back to socket remoteAddress when header is absent or invalid.
+ * 5. Strict IP syntax validation: neutralizes unbounded cardinality attacks against RateLimiter caches.
+ * 6. Provide maskIp for safe diagnostic logging without leaking full PII.
  */
+
+/**
+ * Check whether a string is a valid IPv4 or IPv6 address.
+ * @param {string | undefined | null} ip
+ * @returns {boolean}
+ */
+export function isValidIp(ip) {
+  if (!ip || typeof ip !== 'string') return false;
+  let cleaned = ip.trim();
+  if (cleaned.startsWith('::ffff:')) {
+    cleaned = cleaned.slice(7);
+  }
+  return net.isIP(cleaned) !== 0;
+}
 
 /**
  * Normalise IPv4 and IPv6 strings:
  * - Trims whitespace
  * - Strips ::ffff: prefix from IPv6-mapped IPv4 addresses (e.g. ::ffff:203.0.113.195 -> 203.0.113.195)
+ * - Verifies that the resulting string is a syntactically valid IPv4 or IPv6 address.
+ *   If not, safely falls back to '127.0.0.1' to prevent unbounded key cardinality in rate limiters.
  *
  * @param {string | undefined | null} ip
  * @returns {string}
@@ -26,7 +45,10 @@ export function normalizeIp(ip) {
   if (cleaned.startsWith('::ffff:')) {
     cleaned = cleaned.slice(7);
   }
-  return cleaned || '127.0.0.1';
+  if (!cleaned || net.isIP(cleaned) === 0) {
+    return '127.0.0.1';
+  }
+  return cleaned;
 }
 
 /**
@@ -45,11 +67,13 @@ export function getClientIp(req) {
       // With trust proxy = 1, the trusted reverse proxy appends the client IP as the last entry.
       // Earlier entries may be spoofed by untrusted clients.
       const trustedProxyAddedIp = parts[parts.length - 1];
-      return normalizeIp(trustedProxyAddedIp);
+      if (isValidIp(trustedProxyAddedIp)) {
+        return normalizeIp(trustedProxyAddedIp);
+      }
     }
   }
 
-  // Fall back to socket address when X-Forwarded-For is absent
+  // Fall back to socket address when X-Forwarded-For is absent or invalid
   return normalizeIp(req.socket?.remoteAddress);
 }
 

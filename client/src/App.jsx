@@ -7,6 +7,9 @@ import { Room } from './pages/Room.jsx';
 import { ConnectionBanner } from './components/ConnectionBanner.jsx';
 import { ErrorMessage } from './components/ErrorMessage.jsx';
 import { DebugLog } from './components/DebugLog.jsx';
+import { ActiveSessionBanner } from './components/ActiveSessionBanner.jsx';
+import { FloatingRoomBubble } from './components/FloatingRoomBubble.jsx';
+import { resolveCurrentView, calculateUnreadCount, isSessionLive, canStartNewRoom } from './utils/navigationState.js';
 import { parseInvitationFromUrl, getRoomSession } from './utils/roomUtils.js';
 import { Radio, Download, Sun, Moon, AlertCircle } from 'lucide-react';
 
@@ -88,11 +91,39 @@ export function App() {
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
+
+  // Global Hero theme: 'solar' (warm gold/amber rocket) or 'cosmic' (vibrant purple/lilac yeti)
+  const [heroTheme, setHeroTheme] = useState(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const urlTheme = params.get('theme')?.toLowerCase();
+        if (urlTheme === 'cosmic' || urlTheme === 'solar') return urlTheme;
+        const saved = localStorage.getItem('quickdrop:heroTheme');
+        if (saved === 'cosmic' || saved === 'solar') return saved;
+      }
+    } catch (_) {}
+    return 'solar';
+  });
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-hero-theme', heroTheme);
+      try {
+        localStorage.setItem('quickdrop:heroTheme', heroTheme);
+      } catch (_) {}
+    }
+  }, [heroTheme]);
+
+  const toggleHeroTheme = useCallback(() => {
+    setHeroTheme((prev) => (prev === 'solar' ? 'cosmic' : 'solar'));
+  }, []);
   const {
     signalingClient,
     connectionStatus,
     roomStatus,
     isPeerReconnecting,
+    peerGraceDeadline,
     roomId,
     joinToken,
     isOwner,
@@ -112,10 +143,12 @@ export function App() {
     pinError,
     pinAttemptsRemaining,
     joinDenied,
+    expiryWarning,
     createRoom,
     joinRoom,
     rejoinRoom,
     closeRoom,
+    endSession,
     reset,
     startFreshSession,
     setMyDeviceName,
@@ -123,7 +156,9 @@ export function App() {
     denyJoinRequest,
     cancelJoinRequest,
     submitPin,
-    retryJoin
+    retryJoin,
+    extendSession,
+    renewInvite
   } = useSignaling();
 
   const {
@@ -224,41 +259,156 @@ export function App() {
     }
   }, [joinRoom, rejoinRoom]);
 
-  const handleReset = useCallback(() => {
+  const isEndingRef = useRef(false);
+  const isStartingNewRoomRef = useRef(false);
+
+  const handleReset = useCallback(async () => {
+    setSessionMinimized(false);
+    setUnreadCount(0);
+    lastSeenMessageCountRef.current = 0;
     resetWebRTC();
     resetFileTransfer();
-    reset();
+    await endSession('user_reset');
     if (typeof window !== 'undefined' && window.location.pathname !== '/') {
-      window.history.pushState(null, '', '/');
+      window.history.pushState({ quickdropView: 'home' }, '', '/');
     }
-  }, [resetWebRTC, resetFileTransfer, reset]);
+  }, [resetWebRTC, resetFileTransfer, endSession]);
 
   const handleLeaveRoom = useCallback(async () => {
+    if (isEndingRef.current) return;
+    isEndingRef.current = true;
     try {
-      if (isOwner) {
-        signalingClient.closeRoom();
-      } else {
-        signalingClient.leaveRoom();
+      resetWebRTC();
+      resetFileTransfer();
+      await endSession(isOwner ? 'closed_by_owner' : 'guest_left');
+      setSessionMinimized(false);
+      setUnreadCount(0);
+      lastSeenMessageCountRef.current = 0;
+      if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+        window.history.pushState({ quickdropView: 'home' }, '', '/');
       }
-    } catch (err) {
-      console.warn('Error sending leave/close message:', err);
+    } finally {
+      isEndingRef.current = false;
     }
-    // Wait briefly for the send to flush before resetting and navigating to Home
-    await new Promise((r) => setTimeout(r, 60));
-    handleReset();
-  }, [isOwner, signalingClient, handleReset]);
+  }, [isOwner, resetWebRTC, resetFileTransfer, endSession]);
 
   const handleStartFreshSession = useCallback(async (customName = null, reqPin = false, pinCode = null) => {
-    resetWebRTC();
-    resetFileTransfer();
-    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
-      window.history.pushState(null, '', '/' + window.location.search);
-    }
-    await startFreshSession(customName || myDeviceName, reqPin, pinCode);
-  }, [resetWebRTC, resetFileTransfer, startFreshSession, myDeviceName]);
+    if (isStartingNewRoomRef.current) return;
+    isStartingNewRoomRef.current = true;
 
-  const isInRoomView = roomStatus !== 'idle';
+    try {
+      // 1. Strictly sequential: end old session first and wait for teardown to finish
+      await endSession('new_room_started');
+
+      // 2. Teardown WebRTC and FileTransfer
+      resetWebRTC();
+      resetFileTransfer();
+
+      // 3. Reset UI minimization and counters
+      setSessionMinimized(false);
+      setUnreadCount(0);
+      lastSeenMessageCountRef.current = 0;
+
+      // 4. Reset URL cleanly
+      if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+        window.history.pushState({ quickdropView: 'home' }, '', '/');
+      }
+
+      // 5. Start fresh session once
+      await startFreshSession(customName || myDeviceName, reqPin, pinCode);
+    } catch (err) {
+      console.error('Error starting new room session:', err);
+    } finally {
+      isStartingNewRoomRef.current = false;
+    }
+  }, [endSession, resetWebRTC, resetFileTransfer, startFreshSession, myDeviceName]);
+
+  // Session Minimization State (Phase 3)
+  const [sessionMinimized, setSessionMinimized] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const lastSeenMessageCountRef = useRef(0);
+
+  const hasActiveSession = roomStatus !== 'idle';
+  const sessionLive = isSessionLive({
+    roomStatus,
+    isPeerReconnecting,
+    peerGraceDeadline,
+    transfers
+  });
+  const currentView = resolveCurrentView(hasActiveSession, sessionMinimized);
+  const isInRoomView = currentView === 'room';
   const isTransferActive = transfers.some((t) => t.status === 'transferring');
+
+  // Reset minimization & unread on idle
+  useEffect(() => {
+    if (roomStatus === 'idle') {
+      setSessionMinimized(false);
+      setUnreadCount(0);
+      lastSeenMessageCountRef.current = 0;
+    }
+  }, [roomStatus]);
+
+  // Track unread messages while session is minimized
+  useEffect(() => {
+    if (sessionMinimized) {
+      const unread = calculateUnreadCount(p2pMessages.length, lastSeenMessageCountRef.current, true);
+      setUnreadCount(unread);
+    } else {
+      lastSeenMessageCountRef.current = p2pMessages.length;
+      if (unreadCount > 0) {
+        setUnreadCount(0);
+      }
+    }
+  }, [p2pMessages.length, sessionMinimized]);
+
+  // Sync window URL when active room is in view
+  useEffect(() => {
+    if (hasActiveSession && !sessionMinimized && roomId) {
+      const expectedPath = `/room/${roomId}`;
+      if (typeof window !== 'undefined' && window.location.pathname !== expectedPath) {
+        window.history.pushState({ quickdropView: 'room', roomId }, '', expectedPath);
+      }
+    }
+  }, [hasActiveSession, sessionMinimized, roomId]);
+
+  // Intercept browser / hardware Back button (popstate):
+  // Minimize room session instead of destroying it!
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handlePopState = (e) => {
+      if (hasActiveSession && !sessionMinimized) {
+        // User hit Back while in room -> minimize without destroying
+        setSessionMinimized(true);
+        if (window.location.pathname !== '/') {
+          window.history.replaceState({ quickdropView: 'home' }, '', '/');
+        }
+        return;
+      }
+
+      if (hasActiveSession && sessionMinimized && e.state?.quickdropView === 'room') {
+        // User hit Forward back to room
+        setSessionMinimized(false);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [hasActiveSession, sessionMinimized]);
+
+  const handleMinimizeRoom = useCallback(() => {
+    setSessionMinimized(true);
+    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+      window.history.pushState({ quickdropView: 'home' }, '', '/');
+    }
+  }, []);
+
+  const handleReturnToRoom = useCallback(() => {
+    setSessionMinimized(false);
+    if (typeof window !== 'undefined' && roomId) {
+      window.history.pushState({ quickdropView: 'room', roomId }, '', `/room/${roomId}`);
+    }
+  }, [roomId]);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -269,10 +419,33 @@ export function App() {
     }
   }, [isInRoomView, isTransferActive]);
 
+  // Subtle GPU-only cursor proximity spotlight (disabled on touch devices)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia('(hover: hover)').matches) return;
+    let rafId = null;
+    const bgCanvas = document.querySelector('.bg-canvas');
+    if (!bgCanvas) return;
+
+    const handlePointerMove = (e) => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        bgCanvas.style.setProperty('--mouse-x', `${e.clientX}px`);
+        bgCanvas.style.setProperty('--mouse-y', `${e.clientY}px`);
+        rafId = null;
+      });
+    };
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, []);
+
   if (isDemoMode && DemoRoom) {
     return (
       <React.Suspense fallback={<div style={{ color: 'var(--color-text-secondary)', padding: '40px', textAlign: 'center' }}>Loading demo...</div>}>
-        <DemoRoom />
+        <DemoRoom heroTheme={heroTheme} onToggleHeroTheme={toggleHeroTheme} />
       </React.Suspense>
     );
   }
@@ -284,10 +457,18 @@ export function App() {
       data-transfer-active={isTransferActive}
       data-in-room={isInRoomView}
     >
-      {/* Static Background Spotlight & Hairline Grid */}
+      {/* Background Matrix & Subtle Circuit Pulse Grid (GPU Composited) */}
       <div className="bg-canvas" aria-hidden="true">
+        <div className="bg-ambient-glow" />
         <div className="bg-spotlight" />
-        <div className="bg-hairline-grid" />
+        <div className="bg-dot-matrix" />
+        <div className="bg-circuit-pulses">
+          <div className="circuit-pulse pulse-h pulse-h-1" />
+          <div className="circuit-pulse pulse-h pulse-h-2" />
+          <div className="circuit-pulse pulse-v pulse-v-1" />
+          <div className="circuit-pulse pulse-v pulse-v-2" />
+        </div>
+        <div className="bg-cursor-spotlight" />
       </div>
 
       {/* Navigation Bar */}
@@ -297,7 +478,11 @@ export function App() {
             href="/"
             onClick={(e) => {
               e.preventDefault();
-              handleReset();
+              if (hasActiveSession && !sessionMinimized) {
+                handleMinimizeRoom();
+              } else if (!hasActiveSession) {
+                handleReset();
+              }
             }}
             className="nav-brand"
           >
@@ -314,6 +499,17 @@ export function App() {
           )}
 
           <div className="nav-actions">
+            <button
+              type="button"
+              onClick={toggleHeroTheme}
+              className="btn-hero-theme-pill"
+              aria-label={`Current theme: ${heroTheme}. Switch to ${heroTheme === 'solar' ? 'Cosmic Yeti' : 'Solar Rocket'}`}
+              title={`Switch to ${heroTheme === 'solar' ? 'Cosmic' : 'Solar'} theme`}
+            >
+              <span className="hero-theme-indicator-dot" />
+              <span>{heroTheme === 'solar' ? 'Solar' : 'Cosmic'}</span>
+            </button>
+
             {deferredInstallPrompt && (
               <button
                 type="button"
@@ -355,6 +551,22 @@ export function App() {
       {/* Main Content Area */}
       <main style={{ flex: 1, width: '100%', position: 'relative', zIndex: 2 }}>
         <ErrorBoundary>
+          {/* Active Session Banner (shown on Home when session is minimized) */}
+          {hasActiveSession && sessionMinimized && (
+            <div style={{ maxWidth: 'var(--max-width)', margin: '12px auto', padding: '0 24px' }}>
+              <ActiveSessionBanner
+                roomStatus={roomStatus}
+                isPeerReconnecting={isPeerReconnecting}
+                isP2PConnected={isP2PConnected}
+                peerDeviceName={peerDeviceName}
+                transfers={transfers}
+                unreadCount={unreadCount}
+                onExpand={handleReturnToRoom}
+                onEndSession={handleLeaveRoom}
+              />
+            </div>
+          )}
+
           {/* Banner only appears inside a room session, never scaring users on landing */}
           {isInRoomView && <ConnectionBanner status={connectionStatus} />}
 
@@ -377,6 +589,11 @@ export function App() {
               }}
               isConnecting={connectionStatus === 'connecting'}
               errorMessage={errorMessage}
+              errorCode={errorCode}
+              heroTheme={heroTheme}
+              onSetHeroTheme={setHeroTheme}
+              isSessionLive={sessionLive}
+              onReturnToSession={handleReturnToRoom}
             />
           ) : (
             <Room
@@ -385,6 +602,8 @@ export function App() {
               roomKey={roomKey}
               roomStatus={roomStatus}
               isPeerReconnecting={isPeerReconnecting}
+              peerGraceDeadline={peerGraceDeadline}
+              isSessionLive={sessionLive}
               isOwner={isOwner}
               myDeviceName={myDeviceName}
               peerDeviceName={peerDeviceName}
@@ -396,6 +615,7 @@ export function App() {
               onReset={handleReset}
               onStartFreshSession={handleStartFreshSession}
               errorMessage={errorMessage}
+              errorCode={errorCode}
               isP2PConnected={isP2PConnected}
               webrtcStatus={webrtcStatus}
               connectionType={connectionType}
@@ -419,18 +639,40 @@ export function App() {
               onRetryTransfer={retryTransfer}
               onCancelTransfer={cancelTransfer}
               onClearCompleted={clearCompleted}
+              heroTheme={heroTheme}
+              onToggleHeroTheme={toggleHeroTheme}
+              expiryWarning={expiryWarning}
+              onExtendSession={extendSession}
+              onRenewInvite={renewInvite}
+              onMinimize={handleMinimizeRoom}
             />
           )}
         </ErrorBoundary>
       </main>
 
-      {/* Modern Product Footer */}
-      <footer className="footer">
-        <div className="footer-container">
-          <span>QuickDrop — Two devices, one link. Direct and relayed file sharing.</span>
-          <span>Files are never stored on the server.</span>
-        </div>
-      </footer>
+      {/* Floating Minimized Room Bubble (when session is active & minimized) */}
+      {hasActiveSession && sessionMinimized && (
+        <FloatingRoomBubble
+          roomStatus={roomStatus}
+          isPeerReconnecting={isPeerReconnecting}
+          isP2PConnected={isP2PConnected}
+          peerDeviceName={peerDeviceName}
+          transfers={transfers}
+          unreadCount={unreadCount}
+          onExpand={handleReturnToRoom}
+          heroTheme={heroTheme}
+        />
+      )}
+
+      {/* Modern Product Footer (landing page only) */}
+      {!isInRoomView && (
+        <footer className="footer">
+          <div className="footer-container">
+            <span>QuickDrop — Two devices, one link. Direct and relayed file sharing.</span>
+            <span>Files are never stored on the server.</span>
+          </div>
+        </footer>
+      )}
 
       {/* On-Screen Diagnostic Debug Overlay (toggled via ?debug=1) */}
       <DebugLog peerConnection={peerConnection} signalingClient={signalingClient} />

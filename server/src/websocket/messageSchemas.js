@@ -21,8 +21,31 @@ export const ErrorCodes = {
   PIN_REQUIRED: 'PIN_REQUIRED',
   INVALID_PIN: 'INVALID_PIN',
   JOIN_DENIED: 'JOIN_DENIED',
-  TOO_MANY_ATTEMPTS: 'TOO_MANY_ATTEMPTS'
+  TOO_MANY_ATTEMPTS: 'TOO_MANY_ATTEMPTS',
+  SESSION_MOVED_ON: 'SESSION_MOVED_ON'
 };
+
+/**
+ * Check recursively for prototype pollution keys (__proto__, constructor, prototype).
+ * @param {any} obj
+ * @param {number} depth
+ * @returns {boolean}
+ */
+export function hasDisallowedPrototypeKeys(obj, depth = 0) {
+  if (depth > 8 || !obj || typeof obj !== 'object') return false;
+  const keys = Object.keys(obj);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+      return true;
+    }
+    const val = obj[k];
+    if (val && typeof val === 'object') {
+      if (hasDisallowedPrototypeKeys(val, depth + 1)) return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Validate incoming raw message payload and parse JSON.
@@ -67,6 +90,16 @@ export function parseAndValidateRawMessage(rawData, isBinary) {
       error: {
         code: ErrorCodes.INVALID_MESSAGE,
         message: 'Message must be a JSON object'
+      }
+    };
+  }
+
+  // Prototype pollution mitigation: reject payloads with __proto__, constructor, or prototype properties
+  if (hasDisallowedPrototypeKeys(parsed)) {
+    return {
+      error: {
+        code: ErrorCodes.INVALID_PAYLOAD,
+        message: 'Payload contains disallowed prototype properties'
       }
     };
   }
@@ -251,6 +284,76 @@ export function validateRtcMessage(msg, type) {
     }
     if (msg.payload.sdpMLineIndex !== undefined && msg.payload.sdpMLineIndex !== null && typeof msg.payload.sdpMLineIndex !== 'number') {
       return 'payload.sdpMLineIndex must be a number or null';
+    }
+    return null;
+  }
+
+  return null;
+}
+
+/**
+ * Validate file transfer control protocol message schema (file:start, file:ready, file:complete, file:cancel, file:ack).
+ * @param {any} msg
+ * @param {string} type
+ * @returns {string | null} error string if invalid, null if valid
+ */
+export function validateFileMessage(msg, type) {
+  if (typeof msg.transferId !== 'string' || !msg.transferId || msg.transferId.length > 64) {
+    return 'transferId must be a non-empty string (max 64 chars)';
+  }
+  if (msg.streamId !== undefined && (typeof msg.streamId !== 'number' || !Number.isInteger(msg.streamId) || msg.streamId < 0 || msg.streamId > 0xFFFFFFFF)) {
+    return 'streamId must be an unsigned 32-bit integer';
+  }
+
+  if (type === 'file:start') {
+    if (typeof msg.fileName !== 'string' || !msg.fileName || msg.fileName.length > 255) {
+      return 'fileName must be a non-empty string (max 255 chars)';
+    }
+    if (typeof msg.fileSize !== 'number' || !Number.isSafeInteger(msg.fileSize) || msg.fileSize < 0) {
+      return 'fileSize must be a non-negative integer';
+    }
+    if (msg.mimeType !== undefined && (typeof msg.mimeType !== 'string' || msg.mimeType.length > 128)) {
+      return 'mimeType must be a string (max 128 chars)';
+    }
+    if (msg.chunkSize !== undefined && (typeof msg.chunkSize !== 'number' || msg.chunkSize < 256 || msg.chunkSize > 65536)) {
+      return 'chunkSize must be a number between 256 and 65536';
+    }
+    if (msg.totalChunks !== undefined && (typeof msg.totalChunks !== 'number' || !Number.isInteger(msg.totalChunks) || msg.totalChunks < 0)) {
+      return 'totalChunks must be a non-negative integer';
+    }
+    if (msg.transport !== undefined && msg.transport !== 'webrtc-dc' && msg.transport !== 'websocket') {
+      return 'transport must be webrtc-dc or websocket';
+    }
+    return null;
+  }
+
+  if (type === 'file:ready') {
+    if (msg.chunkSize !== undefined && (typeof msg.chunkSize !== 'number' || msg.chunkSize < 256 || msg.chunkSize > 65536)) {
+      return 'chunkSize must be a number between 256 and 65536';
+    }
+    return null;
+  }
+
+  if (type === 'file:complete') {
+    if (typeof msg.fileHash !== 'string' || !msg.fileHash || msg.fileHash.length > 128) {
+      return 'fileHash must be a non-empty string (max 128 chars)';
+    }
+    if (msg.totalBytes !== undefined && (typeof msg.totalBytes !== 'number' || !Number.isSafeInteger(msg.totalBytes) || msg.totalBytes < 0)) {
+      return 'totalBytes must be a non-negative integer';
+    }
+    return null;
+  }
+
+  if (type === 'file:cancel') {
+    if (msg.reason !== undefined && (typeof msg.reason !== 'string' || msg.reason.length > 256)) {
+      return 'reason must be a string (max 256 chars)';
+    }
+    return null;
+  }
+
+  if (type === 'file:ack') {
+    if (typeof msg.bytesReceived !== 'number' || !Number.isSafeInteger(msg.bytesReceived) || msg.bytesReceived < 0) {
+      return 'bytesReceived must be a non-negative integer';
     }
     return null;
   }

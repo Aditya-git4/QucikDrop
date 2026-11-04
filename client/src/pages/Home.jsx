@@ -10,6 +10,7 @@ import {
   Globe,
   Download,
   ArrowRight,
+  ArrowUpRight,
   Laptop,
   Smartphone,
   CheckCircle2,
@@ -34,7 +35,16 @@ import {
  *   errorMessage: string | null
  * }} props
  */
-export function Home({ onCreateRoom, onJoinRoom, isConnecting, errorMessage }) {
+export function Home({
+  onCreateRoom,
+  onJoinRoom,
+  isConnecting,
+  errorMessage,
+  heroTheme: propHeroTheme,
+  onSetHeroTheme,
+  isSessionLive = false,
+  onReturnToSession = null
+}) {
   // Device name management with localStorage persistence
   const [deviceName, setDeviceName] = useState(() => {
     try {
@@ -54,7 +64,7 @@ export function Home({ onCreateRoom, onJoinRoom, isConnecting, errorMessage }) {
 
   // Hero theme switcher: 'solar' (warm gold rocket mascot) or 'cosmic' (lilac purple furry mascot)
   // Supports interactive toggling, localStorage persistence, and ?theme=cosmic|solar URL parameter
-  const [heroTheme, setHeroTheme] = useState(() => {
+  const [localHeroTheme, setLocalHeroTheme] = useState(() => {
     try {
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
@@ -67,11 +77,17 @@ export function Home({ onCreateRoom, onJoinRoom, isConnecting, errorMessage }) {
     return 'solar';
   });
 
+  const heroTheme = propHeroTheme || localHeroTheme;
+
   const handleSetHeroTheme = (theme) => {
-    setHeroTheme(theme);
-    try {
-      localStorage.setItem('quickdrop:heroTheme', theme);
-    } catch (_) {}
+    if (onSetHeroTheme) {
+      onSetHeroTheme(theme);
+    } else {
+      setLocalHeroTheme(theme);
+      try {
+        localStorage.setItem('quickdrop:heroTheme', theme);
+      } catch (_) {}
+    }
   };
 
   const handleDeviceNameSubmit = (e) => {
@@ -88,6 +104,10 @@ export function Home({ onCreateRoom, onJoinRoom, isConnecting, errorMessage }) {
   };
 
   const handleStartSharing = () => {
+    if (isSessionLive && onReturnToSession) {
+      onReturnToSession();
+      return;
+    }
     const trimmed = deviceName.trim() || getDeviceDefaultName();
     try {
       localStorage.setItem('quickdrop:deviceName', trimmed);
@@ -167,284 +187,222 @@ export function Home({ onCreateRoom, onJoinRoom, isConnecting, errorMessage }) {
   return (
     <div className="home-container" data-hero-theme={heroTheme} style={{ display: 'flex', flexDirection: 'column' }}>
       {/* ====================================================================
-          1. Showcase Display Hero (Hardware Bezel + Vibrant 3D Canvas)
+          1. Hero Showcase Section (Clean, Bold, Direct)
           ==================================================================== */}
-      <section className="display-showcase-section" aria-label="QuickDrop Hero Showcase">
-        <div className="display-ambient-glow" aria-hidden="true" />
+      <section className="hero-showcase-section" aria-label="QuickDrop Hero Showcase">
+        <div className="hero-showcase-card">
+          <div className="hero-showcase-grid">
+            {/* Left Column: Headlines, CTAs, Join Flow */}
+            <div className="hero-showcase-left">
+              <h1 className="hero-headline">
+                {heroTheme === 'solar'
+                  ? 'Send files straight to the screen next to you.'
+                  : 'Fast, direct transfers across any two devices.'}
+              </h1>
 
-        {/* Sleek Hardware Display Frame with camera notch */}
-        <div className="display-monitor-frame">
-          {/* Top Notch with camera & LED */}
-          <div className="display-camera-notch" aria-hidden="true">
-            <span className="camera-lens" />
-            <span className="camera-led" />
-          </div>
+              <p className="hero-subtext">
+                AirDrop-grade sharing that works in any browser. No accounts, no cloud storage, and no file size limits. Just open, scan, and drop.
+              </p>
 
-          {/* Vibrant Canvas Screen Interior */}
-          <div className="display-screen-interior">
-            {/* Top Bar within screen */}
-            <div className="display-screen-nav">
-              <div className="display-nav-left">
-                <span className="display-brand-icon">
-                  <Zap size={16} strokeWidth={2.5} />
-                </span>
-                <span className="display-brand-name">QuickDrop</span>
-              </div>
+              {/* Primary CTA Area */}
+              <div className="hero-cta-group">
+                {!showJoinFlow ? (
+                  <>
+                    <div className="hero-cta-buttons">
+                      <button
+                        id="hero-start-sharing-btn"
+                        type="button"
+                        onClick={handleStartSharing}
+                        disabled={isConnecting}
+                        className="btn-hero-launch"
+                      >
+                        <span>{isConnecting ? 'Starting...' : isSessionLive ? 'Return to session' : 'Start sharing'}</span>
+                        {isSessionLive ? <ArrowUpRight size={18} strokeWidth={2} /> : <ArrowRight size={18} strokeWidth={2} />}
+                      </button>
 
-              <div className="display-nav-links">
-                <a href="#how-it-works" className="screen-nav-link">How it works</a>
-                <a href="#features" className="screen-nav-link">Features</a>
-                <a href="#privacy" className="screen-nav-link">Privacy</a>
-                <a href="#faq" className="screen-nav-link">FAQ</a>
-              </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowJoinFlow(true)}
+                        className="btn-hero-ghost"
+                      >
+                        <Link2 size={16} strokeWidth={2} />
+                        <span>Join with invite link</span>
+                      </button>
+                    </div>
 
-              <div className="display-nav-actions">
-                <button
-                  type="button"
-                  onClick={handleStartSharing}
-                  disabled={isConnecting}
-                  className="btn-screen-pill"
-                >
-                  <span>{isConnecting ? 'Starting...' : 'Start sharing'}</span>
-                  <ArrowRight size={14} strokeWidth={2} />
-                </button>
+                    {/* Optional PIN Access Control Toggle */}
+                    <div className="hero-pin-toggle-bar">
+                      <label className="pin-toggle-checkbox-label">
+                        <input
+                          type="checkbox"
+                          checked={requirePin}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setRequirePin(checked);
+                            if (checked && !customPin) {
+                              setCustomPin(Math.floor(1000 + Math.random() * 9000).toString());
+                            }
+                          }}
+                          className="pin-checkbox-input"
+                        />
+                        <span className="pin-toggle-title">Require 4-digit PIN</span>
+                      </label>
+                      {requirePin && (
+                        <div className="hero-pin-field-wrap">
+                          <label htmlFor="custom-pin-input" className="sr-only">4-digit Access PIN</label>
+                          <input
+                            id="custom-pin-input"
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            maxLength={4}
+                            value={customPin}
+                            onChange={(e) => setCustomPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                            placeholder="PIN"
+                            className="hero-pin-digit-input"
+                            aria-label="Room access PIN"
+                          />
+                          <span className="hero-pin-badge">Access Control</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Device identifier pill */}
+                    <div className="hero-device-pill">
+                      {isEditingDeviceName ? (
+                        <form onSubmit={handleDeviceNameSubmit} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', maxWidth: '100%', minWidth: 0 }}>
+                          <label htmlFor="rename-input" className="sr-only">Device Name</label>
+                          <input
+                            id="rename-input"
+                            type="text"
+                            value={deviceName}
+                            onChange={(e) => setDeviceName(e.target.value)}
+                            maxLength={40}
+                            autoFocus
+                            className="hero-device-inline-input"
+                            placeholder="Device name"
+                          />
+                          <button type="submit" className="hero-device-save-btn">Save</button>
+                        </form>
+                      ) : (
+                        <>
+                          <span className="device-pill-label">Your device:</span>
+                          <span className="device-pill-name">{deviceName}</span>
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingDeviceName(true)}
+                            className="device-pill-rename"
+                          >
+                            Rename
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  /* Inline Join Flow */
+                  <div className="screen-join-flow-card">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: '0.94rem', fontWeight: 700, color: '#ffffff' }}>
+                        Join a room
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowJoinFlow(false);
+                          setJoinHint('');
+                          setJoinError('');
+                        }}
+                        className="screen-join-close"
+                        aria-label="Cancel join flow"
+                      >
+                        <X size={16} strokeWidth={2} />
+                      </button>
+                    </div>
+
+                    <form onSubmit={handleJoinSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      <label htmlFor="paste-link-input" style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.85)', fontWeight: 600 }}>
+                        Paste invite link or scan QR code
+                      </label>
+                      <input
+                        id="paste-link-input"
+                        type="text"
+                        value={pastedLink}
+                        onChange={handlePastedLinkChange}
+                        placeholder="https://quickdrop.app/room/abc...#token=xyz..."
+                        autoFocus
+                        className="screen-join-input"
+                      />
+
+                      {joinHint && (
+                        <div className="screen-join-hint">
+                          {joinHint}
+                        </div>
+                      )}
+
+                      {joinError && (
+                        <div className="screen-join-error">
+                          {joinError}
+                        </div>
+                      )}
+
+                      <div className="screen-join-actions" style={{ display: 'flex', gap: '10px', marginTop: '4px', flexWrap: 'wrap' }}>
+                        <button
+                          type="submit"
+                          disabled={isConnecting || !pastedLink.trim()}
+                          className="btn-screen-submit"
+                        >
+                          <span>{isConnecting ? 'Connecting...' : 'Join room'}</span>
+                          <ArrowRight size={16} strokeWidth={2} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowJoinFlow(false)}
+                          className="btn-screen-cancel"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Main Screen Content Grid */}
-            <div className="display-screen-content">
-              {/* Left Column: Headlines, CTAs, Join Flow */}
-              <div className="display-hero-left">
-                <div className="hero-pill-badge">
-                  <span className="hero-pill-dot" />
-                  <span>DIRECT DEVICE-TO-DEVICE · ZERO SERVER STORAGE</span>
-                </div>
+            {/* Right Column: 3D Mascot Character */}
+            <div className="hero-showcase-right">
+              <HeroMascot theme={heroTheme} />
 
-                <h1 className="display-hero-headline">
-                  {heroTheme === 'solar' ? (
-                    <>
-                      Rocket your <br />
-                      <span className="hero-headline-highlight">transfers.</span>
-                    </>
-                  ) : (
-                    <>
-                      Drop files. <br />
-                      <span className="hero-headline-highlight">Fast & private.</span>
-                    </>
-                  )}
-                </h1>
-
-                <p className="display-hero-subtext">
-                  Send files directly between any two devices. No accounts, no file size limits, zero server storage. Just open, scan, and drop.
-                </p>
-
-                {/* Primary CTA Area */}
-                <div className="hero-cta-group">
-                  {!showJoinFlow ? (
-                    <>
-                      <div className="hero-cta-buttons">
-                        <button
-                          id="hero-start-sharing-btn"
-                          type="button"
-                          onClick={handleStartSharing}
-                          disabled={isConnecting}
-                          className="btn-hero-launch"
-                        >
-                          <span>{isConnecting ? 'Starting...' : 'Start sharing'}</span>
-                          <ArrowRight size={18} strokeWidth={2} />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setShowJoinFlow(true)}
-                          className="btn-hero-ghost"
-                        >
-                          <Link2 size={16} strokeWidth={2} />
-                          <span>Join with invite link</span>
-                        </button>
-                      </div>
-
-                      {/* Optional PIN Access Control Toggle */}
-                      <div className="hero-pin-toggle-bar">
-                        <label className="pin-toggle-checkbox-label">
-                          <input
-                            type="checkbox"
-                            checked={requirePin}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              setRequirePin(checked);
-                              if (checked && !customPin) {
-                                setCustomPin(Math.floor(1000 + Math.random() * 9000).toString());
-                              }
-                            }}
-                            className="pin-checkbox-input"
-                          />
-                          <span className="pin-toggle-title">Require 4-digit PIN</span>
-                        </label>
-                        {requirePin && (
-                          <div className="hero-pin-field-wrap">
-                            <label htmlFor="custom-pin-input" className="sr-only">4-digit Access PIN</label>
-                            <input
-                              id="custom-pin-input"
-                              type="text"
-                              inputMode="numeric"
-                              pattern="[0-9]*"
-                              maxLength={4}
-                              value={customPin}
-                              onChange={(e) => setCustomPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                              placeholder="PIN"
-                              className="hero-pin-digit-input"
-                              aria-label="Room access PIN"
-                            />
-                            <span className="hero-pin-badge">Access Control</span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Device identifier pill */}
-                      <div className="hero-device-pill">
-                        {isEditingDeviceName ? (
-                          <form onSubmit={handleDeviceNameSubmit} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                            <label htmlFor="rename-input" className="sr-only">Device Name</label>
-                            <input
-                              id="rename-input"
-                              type="text"
-                              value={deviceName}
-                              onChange={(e) => setDeviceName(e.target.value)}
-                              maxLength={40}
-                              autoFocus
-                              className="hero-device-inline-input"
-                              placeholder="Device name"
-                            />
-                            <button type="submit" className="hero-device-save-btn">Save</button>
-                          </form>
-                        ) : (
-                          <>
-                            <span className="device-pill-label">Your device:</span>
-                            <span className="device-pill-name">{deviceName}</span>
-                            <button
-                              type="button"
-                              onClick={() => setIsEditingDeviceName(true)}
-                              className="device-pill-rename"
-                            >
-                              Rename
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </>
-                  ) : (
-                    /* Inline Join Flow */
-                    <div className="screen-join-flow-card">
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontSize: '0.94rem', fontWeight: 700, color: '#ffffff' }}>
-                          Join a room
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowJoinFlow(false);
-                            setJoinHint('');
-                            setJoinError('');
-                          }}
-                          className="screen-join-close"
-                          aria-label="Cancel join flow"
-                        >
-                          <X size={16} strokeWidth={2} />
-                        </button>
-                      </div>
-
-                      <form onSubmit={handleJoinSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        <label htmlFor="paste-link-input" style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.85)', fontWeight: 600 }}>
-                          Paste invite link or scan QR code
-                        </label>
-                        <input
-                          id="paste-link-input"
-                          type="text"
-                          value={pastedLink}
-                          onChange={handlePastedLinkChange}
-                          placeholder="https://quickdrop.app/room/abc...#token=xyz..."
-                          autoFocus
-                          className="screen-join-input"
-                        />
-
-                        {joinHint && (
-                          <div className="screen-join-hint">
-                            {joinHint}
-                          </div>
-                        )}
-
-                        {joinError && (
-                          <div className="screen-join-error">
-                            {joinError}
-                          </div>
-                        )}
-
-                        <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
-                          <button
-                            type="submit"
-                            disabled={isConnecting || !pastedLink.trim()}
-                            className="btn-screen-submit"
-                          >
-                            <span>{isConnecting ? 'Connecting...' : 'Join room'}</span>
-                            <ArrowRight size={16} strokeWidth={2} />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setShowJoinFlow(false)}
-                            className="btn-screen-cancel"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </form>
-                    </div>
-                  )}
-                </div>
-
-                {/* Trust Highlights */}
-                <div className="hero-trust-row">
-                  <span className="trust-item"><CheckCircle2 size={14} strokeWidth={2} /> Direct peer-to-peer</span>
-                  <span className="trust-item"><CheckCircle2 size={14} strokeWidth={2} /> Zero disk storage</span>
-                  <span className="trust-item"><CheckCircle2 size={14} strokeWidth={2} /> Auto-expiring</span>
-                </div>
-              </div>
-
-              {/* Right Column: 3D Mascot Character */}
-              <div className="display-hero-right">
-                <HeroMascot theme={heroTheme} />
-
-                {/* Interactive Carousel Switcher Dots */}
-                <div className="hero-carousel-bar">
-                  <div className="hero-carousel-dots" role="tablist" aria-label="Choose hero theme">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={heroTheme === 'solar'}
-                      aria-label="Solar Rocket theme"
-                      className={`hero-dot ${heroTheme === 'solar' ? 'active' : ''}`}
-                      onClick={() => handleSetHeroTheme('solar')}
-                    />
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={heroTheme === 'cosmic'}
-                      aria-label="Cosmic Yeti theme"
-                      className={`hero-dot ${heroTheme === 'cosmic' ? 'active' : ''}`}
-                      onClick={() => handleSetHeroTheme('cosmic')}
-                    />
-                  </div>
-
-                  {/* Switch Theme Button */}
+              {/* Interactive Carousel Switcher Dots */}
+              <div className="hero-carousel-bar">
+                <div className="hero-carousel-dots" role="tablist" aria-label="Choose hero theme">
                   <button
                     type="button"
-                    className="hero-next-theme-btn"
-                    onClick={() => handleSetHeroTheme(heroTheme === 'solar' ? 'cosmic' : 'solar')}
-                  >
-                    <span>{heroTheme === 'solar' ? 'Cosmic Yeti' : 'Solar Rocket'}</span>
-                    <ArrowRight size={13} strokeWidth={2} />
-                  </button>
+                    role="tab"
+                    aria-selected={heroTheme === 'solar'}
+                    aria-label="Solar Rocket theme"
+                    className={`hero-dot ${heroTheme === 'solar' ? 'active' : ''}`}
+                    onClick={() => handleSetHeroTheme('solar')}
+                  />
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={heroTheme === 'cosmic'}
+                    aria-label="Cosmic Yeti theme"
+                    className={`hero-dot ${heroTheme === 'cosmic' ? 'active' : ''}`}
+                    onClick={() => handleSetHeroTheme('cosmic')}
+                  />
                 </div>
+
+                {/* Switch Theme Button */}
+                <button
+                  type="button"
+                  className="hero-next-theme-btn"
+                  onClick={() => handleSetHeroTheme(heroTheme === 'solar' ? 'cosmic' : 'solar')}
+                >
+                  <span>{heroTheme === 'solar' ? 'Cosmic Yeti' : 'Solar Rocket'}</span>
+                  <ArrowRight size={13} strokeWidth={2} />
+                </button>
               </div>
             </div>
           </div>
@@ -499,63 +457,69 @@ export function Home({ onCreateRoom, onJoinRoom, isConnecting, errorMessage }) {
       </section>
 
       {/* ====================================================================
-          3. Bento Grid of 6 Features
+          3. Technical Architecture Breakdown (Direct vs Relay vs Privacy)
           ==================================================================== */}
       <section id="features" className="section" style={{ paddingTop: 0 }}>
         <div className="section-header">
           <h2 className="section-title">Engineered for speed and discretion</h2>
           <p className="section-subtitle">
-            Built from scratch to deliver friction-free transfers with honest privacy guarantees.
+            Built from the ground up for friction-free transfers with honest cryptographic guarantees.
           </p>
         </div>
 
-        <div className="bento-grid">
-          <div className="bento-tile">
-            <Share2 className="bento-icon" />
-            <h3 className="bento-title">Direct when possible</h3>
-            <p className="bento-desc">
-              Transfers stream directly device-to-device over your local Wi-Fi or high-speed peer channels whenever possible.
+        <div className="arch-pillars-grid">
+          <div className="arch-pillar-card">
+            <div className="arch-pillar-header">
+              <div className="arch-pillar-icon-wrap">
+                <Share2 size={22} strokeWidth={1.75} />
+              </div>
+              <span className="arch-pillar-tag">Direct P2P</span>
+            </div>
+            <h3 className="arch-pillar-title">WebRTC DataChannel</h3>
+            <p className="arch-pillar-desc">
+              When both devices share a network or can traverse NAT, data packets stream directly peer-to-peer. No intermediate server touches the transfer, delivering line-rate speed.
             </p>
+            <div className="arch-pillar-specs">
+              <span className="arch-spec-chip">Zero Server Hops</span>
+              <span className="arch-spec-chip">Local Wi-Fi Speed</span>
+              <span className="arch-spec-chip">No Size Limits</span>
+            </div>
           </div>
 
-          <div className="bento-tile">
-            <RefreshCw className="bento-icon" />
-            <h3 className="bento-title">Automatic relay fallback</h3>
-            <p className="bento-desc">
-              If strict firewalls or mobile NAT block direct links, transfers switch smoothly to a secure temporary relay.
+          <div className="arch-pillar-card">
+            <div className="arch-pillar-header">
+              <div className="arch-pillar-icon-wrap">
+                <RefreshCw size={22} strokeWidth={1.75} />
+              </div>
+              <span className="arch-pillar-tag">Encrypted Relay</span>
+            </div>
+            <h3 className="arch-pillar-title">In-Memory Transit Only</h3>
+            <p className="arch-pillar-desc">
+              If cellular carriers or corporate firewalls block direct links, encrypted chunks stream through ephemeral server RAM. Chunks are forwarded instantly and never written to disk or database.
             </p>
+            <div className="arch-pillar-specs">
+              <span className="arch-spec-chip">RAM Buffer Only</span>
+              <span className="arch-spec-chip">Zero Disk Writes</span>
+              <span className="arch-spec-chip">End-to-End Keyed</span>
+            </div>
           </div>
 
-          <div className="bento-tile">
-            <ShieldCheck className="bento-icon" />
-            <h3 className="bento-title">No account</h3>
-            <p className="bento-desc">
-              No registration, no email verification, and no tracking. You are connected instantly and completely anonymously.
+          <div className="arch-pillar-card">
+            <div className="arch-pillar-header">
+              <div className="arch-pillar-icon-wrap">
+                <ShieldCheck size={22} strokeWidth={1.75} />
+              </div>
+              <span className="arch-pillar-tag">Ephemeral Rooms</span>
+            </div>
+            <h3 className="arch-pillar-title">Self-Destructing Sessions</h3>
+            <p className="arch-pillar-desc">
+              Rooms dissolve automatically on disconnect or after 10 minutes of inactivity. High-entropy single-use tokens ensure stranger-proof access without requiring accounts or logins.
             </p>
-          </div>
-
-          <div className="bento-tile">
-            <Clock className="bento-icon" />
-            <h3 className="bento-title">Rooms expire automatically</h3>
-            <p className="bento-desc">
-              Rooms self-destruct once either device disconnects or after 10 minutes of inactivity. No trace remains.
-            </p>
-          </div>
-
-          <div className="bento-tile">
-            <Globe className="bento-icon" />
-            <h3 className="bento-title">Works in any browser</h3>
-            <p className="bento-desc">
-              Built on standard web technologies. Works across iOS Safari, Android Chrome, macOS, Windows, and Linux.
-            </p>
-          </div>
-
-          <div className="bento-tile">
-            <Download className="bento-icon" />
-            <h3 className="bento-title">Install as an app</h3>
-            <p className="bento-desc">
-              Add QuickDrop to your home screen or dock as a progressive web app for instant one-tap access.
-            </p>
+            <div className="arch-pillar-specs">
+              <span className="arch-spec-chip">Single-Use Tokens</span>
+              <span className="arch-spec-chip">10m Inactivity TTL</span>
+              <span className="arch-spec-chip">No Tracking</span>
+            </div>
           </div>
         </div>
       </section>
@@ -566,14 +530,14 @@ export function Home({ onCreateRoom, onJoinRoom, isConnecting, errorMessage }) {
       <section id="privacy" className="section" style={{ paddingTop: 0 }}>
         <div className="privacy-card">
           <div className="privacy-content">
-            <span style={{ fontSize: 'var(--font-size-xs)', fontWeight: 600, color: '#6366f1', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Privacy Architecture
+            <span style={{ fontSize: 'var(--font-size-xs)', fontWeight: 700, color: 'var(--color-brand)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+              Zero-Persistence Guarantee
             </span>
             <h2 className="section-title" style={{ fontSize: 'var(--font-size-2xl)' }}>
               Files are never stored on our servers.
             </h2>
             <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)', lineHeight: 1.6 }}>
-              QuickDrop is designed around zero persistence. We do not maintain a file database, cloud storage bucket, or user account directory.
+              QuickDrop is designed around zero persistence. We do not operate a file database, cloud storage bucket, or user account directory.
             </p>
           </div>
 
