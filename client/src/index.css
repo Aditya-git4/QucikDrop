@@ -3940,20 +3940,113 @@ details[open] .faq-summary::after {
 }
 
 /* ==========================================================================
+   Universal Modal Backdrop & Modal Box
+   ========================================================================== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: fadeIn 0.15s ease;
+  box-sizing: border-box;
+}
+
+.modal-box {
+  width: 100%;
+  max-width: 400px;
+  background: var(--color-bg-surface-2, #171922);
+  border: 1px solid var(--border-medium, rgba(255, 255, 255, 0.15));
+  border-radius: var(--radius-lg, 16px);
+  padding: 24px 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: modalPopIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  box-sizing: border-box;
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--color-text-primary, #fff);
+  letter-spacing: -0.01em;
+}
+
+.modal-caption {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--color-text-secondary, rgba(255, 255, 255, 0.7));
+}
+
+.modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.btn-danger-action {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+  border-color: #ef4444 !important;
+}
+
+.btn-danger-action:hover {
+  background: #b91c1c !important;
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* ==========================================================================
    Responsive Breakpoints (< 1024px)
    ========================================================================== */
 @media (max-width: 1023px) {
   .room-app-shell {
-    padding: 8px 12px 10px;
+    padding: 0;
+    width: 100%;
+    max-width: 100%;
   }
 
-  .room-shell-body {
-    grid-template-columns: 1fr;
+  .room-app-shell[data-room-status="connected"] .room-shell-body,
+  .room-app-shell .room-shell-body {
+    display: flex !important;
+    flex-direction: column !important;
+    grid-template-columns: 1fr !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    padding: 0 !important;
   }
 
   /* Left sidebar hidden on mobile desktop grid, accessed via bottom sheet */
   .room-shell-body > .room-sidebar {
-    display: none;
+    display: none !important;
+  }
+
+  .room-main-column {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    flex: 1 !important;
   }
 
   .mobile-only-btn {
@@ -4540,9 +4633,42 @@ details[open] .faq-summary::after {
     border-right: none;
     border-top: none;
     margin-bottom: 0;
-    padding: 8px 10px;
+    padding: max(8px, env(safe-area-inset-top, 8px)) 12px 8px;
     background: var(--color-bg-surface-1);
     box-shadow: 0 1px 0 var(--border-subtle);
+    width: 100%;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .header-left-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex-shrink: 1;
+    overflow: hidden;
+  }
+
+  .header-right-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+  }
+
+  .header-actions-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    width: auto !important;
+    flex-shrink: 0;
   }
 
   .room-shell-body {
@@ -4556,14 +4682,57 @@ details[open] .faq-summary::after {
     border: none;
     border-radius: 0;
     background: transparent;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    flex: 1;
+  }
+
+  /* Segmented tabs on mobile: 50/50 clean layout */
+  .room-nav-tabs {
+    padding: 6px 12px;
+    gap: 6px;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .room-nav-tab {
+    flex: 1;
+    justify-content: center;
+    padding: 7px 10px;
+    font-size: 0.8rem;
   }
 
   .room-timeline {
-    padding: 10px 10px 4px;
+    padding: 10px 12px 4px;
+    width: 100%;
+    box-sizing: border-box;
   }
 
   .room-composer-wrapper {
-    padding: 6px 10px 10px;
+    padding: 8px 12px max(14px, env(safe-area-inset-bottom, 14px));
+    background: var(--color-bg-surface-1);
+    border-top: 1px solid var(--border-subtle);
+    width: 100%;
+    box-sizing: border-box;
+    flex-shrink: 0;
+  }
+
+  .composer-box {
+    align-items: center;
+    min-height: 44px;
+    padding: 4px 8px;
+    border-radius: 24px;
+  }
+
+  .composer-textarea {
+    height: 36px;
+    min-height: 36px;
+    max-height: 36px;
+    line-height: 36px;
+    padding: 0 6px;
+    font-size: 16px; /* Prevents auto-zoom on iOS */
+    box-sizing: border-box;
   }
 
   .message-bubble-wrapper {
@@ -4589,7 +4758,7 @@ details[open] .faq-summary::after {
   }
 
   .room-shell-header {
-    padding: 6px 8px;
+    padding: max(6px, env(safe-area-inset-top, 6px)) 8px 6px;
     gap: 6px;
     flex-wrap: nowrap;
   }
@@ -4607,37 +4776,57 @@ details[open] .faq-summary::after {
     width: auto;
     flex-shrink: 0;
     justify-content: flex-end;
+    flex-wrap: nowrap;
   }
 
   .room-code-badge {
-    padding: 3px 6px;
+    padding: 2px 6px;
     font-size: 0.7rem;
     gap: 4px;
+    min-width: 0;
+    flex-shrink: 1;
   }
 
   .room-code-label {
-    display: none;
+    display: none !important;
   }
 
   .room-code-text {
-    max-width: 90px;
+    max-width: 68px !important;
     font-size: 0.72rem;
   }
 
   .connection-pill-badge {
-    padding: 3px 6px;
+    padding: 2px 6px;
     font-size: 0.68rem;
     white-space: nowrap;
     gap: 4px;
+    flex-shrink: 0;
   }
 
   .wake-lock-pill {
-    display: none;
+    display: none !important;
   }
 
-  .btn-leave-action,
+  .btn-leave-action {
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+    min-height: 32px !important;
+    padding: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border-radius: var(--radius-md, 8px) !important;
+    color: #ef4444 !important;
+    background: rgba(239, 68, 68, 0.12) !important;
+    border: 1px solid rgba(239, 68, 68, 0.3) !important;
+    flex-shrink: 0 !important;
+  }
+
   .btn-new-room-action,
-  .btn-minimize-action {
+  .btn-minimize-action,
+  .btn-header-tool {
     width: 30px;
     height: 30px;
     min-width: 30px;
@@ -4647,6 +4836,7 @@ details[open] .faq-summary::after {
     align-items: center;
     justify-content: center;
     border-radius: var(--radius-sm);
+    flex-shrink: 0;
   }
 
   .btn-session-sheet {
@@ -4655,6 +4845,11 @@ details[open] .faq-summary::after {
     padding: 0 6px;
     font-size: 0.72rem;
     gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .btn-session-text {
+    display: none !important;
   }
 
   .approval-actions-row {

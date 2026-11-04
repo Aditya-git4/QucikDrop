@@ -369,9 +369,10 @@ export function Room({
               className="btn btn-secondary mobile-only-btn btn-session-sheet"
               aria-label="Open session details"
               aria-expanded={showMobileSidebar}
+              title="Session details & settings"
             >
-              <SlidersHorizontal size={14} strokeWidth={1.75} />
-              <span>Session</span>
+              <SlidersHorizontal size={15} strokeWidth={1.75} />
+              <span className="btn-session-text">Session</span>
             </button>
           )}
 
@@ -386,7 +387,7 @@ export function Room({
                   title="Minimize room to background"
                   aria-label="Minimize room to background"
                 >
-                  <Minimize2 size={13} strokeWidth={1.75} />
+                  <Minimize2 size={14} strokeWidth={1.75} />
                   <span className="btn-label-desktop">Minimize</span>
                 </button>
               )}
@@ -400,7 +401,7 @@ export function Room({
                   title="Generate a new invite link and QR code"
                   aria-label="New invite link"
                 >
-                  <Share2 size={13} strokeWidth={1.75} />
+                  <Share2 size={14} strokeWidth={1.75} />
                   <span className="btn-label-desktop">New invite</span>
                 </button>
               )}
@@ -412,7 +413,7 @@ export function Room({
                 aria-label={isOwner ? 'Close Room' : 'Leave Room'}
                 title={isOwner ? 'Close room' : 'Leave room'}
               >
-                <LogOut size={13} strokeWidth={1.75} />
+                <LogOut size={15} strokeWidth={2} />
                 <span className="btn-label-desktop">{isOwner ? 'Close room' : 'Leave room'}</span>
               </button>
 

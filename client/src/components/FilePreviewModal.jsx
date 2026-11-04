@@ -4,7 +4,13 @@ import { formatBytes } from '../utils/formatBytes.js';
 import { isImageMime, isVideoMime, isAudioMime } from '../utils/fileUtils.js';
 
 /**
- * Universal Modal Preview for Images, PDFs, Audio, Video, and Text.
+ * Universal Mobile-Native Modal Preview for Images, PDFs, Audio, Video, and Text.
+ * - Prominent, safe-area-aware Cancel/Close buttons (top floating + bottom mobile dock)
+ * - Backdrop click to dismiss
+ * - Escape key to dismiss
+ * - Zoom controls for images
+ * - Mobile thumb-friendly actions
+ * 
  * @param {{
  *   isOpen: boolean,
  *   onClose: () => void,
@@ -27,7 +33,7 @@ export function FilePreviewModal({ isOpen, onClose, file }) {
     const name = (file.fileName || '').toLowerCase();
     const isText = mime.startsWith('text/') || /\.(txt|md|json|csv|log|js|html|css|py|rs)$/i.test(name);
 
-    if (isText && file.fileSize && file.fileSize < 500000) { // < 500 KB
+    if (isText && file.fileSize && file.fileSize < 500000) {
       setTextLoading(true);
       fetch(file.downloadUrl)
         .then((res) => res.text())
@@ -73,46 +79,84 @@ export function FilePreviewModal({ isOpen, onClose, file }) {
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 1200,
-        backgroundColor: 'rgba(0, 0, 0, 0.88)',
-        backdropFilter: 'blur(16px)',
-        WebkitBackdropFilter: 'blur(16px)',
+        zIndex: 2500,
+        backgroundColor: 'rgba(0, 0, 0, 0.92)',
+        backdropFilter: 'blur(20px)',
+        WebkitBackdropFilter: 'blur(20px)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '16px',
-        animation: 'fadeIn 0.15s ease'
+        padding: 'max(16px, env(safe-area-inset-top, 16px)) 16px max(16px, env(safe-area-inset-bottom, 16px))',
+        animation: 'fadeIn 0.15s ease',
+        boxSizing: 'border-box',
+        overflow: 'hidden'
       }}
     >
-      {/* Pinned Top Bar */}
+      {/* 1. Dedicated Floating Cancel / Close Button (Always visible at top-right with safe-area spacing) */}
+      <button
+        type="button"
+        onClick={onClose}
+        className="preview-floating-close-btn"
+        aria-label="Cancel preview and close"
+        title="Cancel and close preview (Esc)"
+        style={{
+          position: 'fixed',
+          top: 'max(14px, env(safe-area-inset-top, 14px))',
+          right: 'max(14px, env(safe-area-inset-right, 14px))',
+          zIndex: 2600,
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '6px',
+          height: '40px',
+          padding: '0 14px',
+          borderRadius: '20px',
+          background: 'rgba(239, 68, 68, 0.22)',
+          border: '1px solid rgba(239, 68, 68, 0.5)',
+          color: '#ffffff',
+          fontWeight: 600,
+          fontSize: '0.85rem',
+          cursor: 'pointer',
+          backdropFilter: 'blur(12px)',
+          WebkitBackdropFilter: 'blur(12px)',
+          boxShadow: '0 4px 16px rgba(0, 0, 0, 0.4)',
+          transition: 'all 0.15s ease',
+          userSelect: 'none'
+        }}
+      >
+        <X size={18} strokeWidth={2.5} />
+        <span>Cancel</span>
+      </button>
+
+      {/* 2. Pinned Top Info Bar (Filename & Zoom Controls) */}
       <div
         className="preview-header-bar"
         onClick={(e) => e.stopPropagation()}
         style={{
           position: 'absolute',
-          top: '16px',
-          left: '16px',
-          right: '16px',
+          top: 'max(14px, env(safe-area-inset-top, 14px))',
+          left: 'max(14px, env(safe-area-inset-left, 14px))',
+          right: 'calc(100px + max(14px, env(safe-area-inset-right, 14px)))',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          background: 'rgba(20, 22, 30, 0.75)',
-          backdropFilter: 'blur(12px)',
-          WebkitBackdropFilter: 'blur(12px)',
-          border: '1px solid rgba(255, 255, 255, 0.1)',
-          borderRadius: 'var(--radius-lg, 12px)',
-          padding: '8px 14px',
-          zIndex: 10,
-          color: '#fff'
+          gap: '10px',
+          background: 'rgba(20, 22, 30, 0.85)',
+          backdropFilter: 'blur(16px)',
+          WebkitBackdropFilter: 'blur(16px)',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+          borderRadius: '20px',
+          padding: '6px 14px',
+          zIndex: 2550,
+          color: '#fff',
+          maxWidth: 'calc(100vw - 140px)',
+          boxSizing: 'border-box'
         }}
       >
         <div style={{ minWidth: 0, flex: 1 }}>
           <div
             style={{
               fontWeight: 600,
-              fontSize: '0.9rem',
+              fontSize: '0.85rem',
               color: '#fff',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
@@ -123,88 +167,64 @@ export function FilePreviewModal({ isOpen, onClose, file }) {
             {file.fileName}
           </div>
           {file.fileSize && (
-            <div style={{ fontSize: '0.75rem', color: 'rgba(255, 255, 255, 0.65)' }}>
+            <div style={{ fontSize: '0.72rem', color: 'rgba(255, 255, 255, 0.65)' }}>
               {formatBytes(file.fileSize)}
             </div>
           )}
         </div>
 
-        {/* Action Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
-          {isImage && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginRight: '4px' }}>
+        {/* Zoom Controls for Images */}
+        {isImage && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(z + 0.25, 3))}
+              className="btn-icon"
+              style={{ width: '30px', height: '30px', color: '#fff', background: 'rgba(255,255,255,0.1)', borderRadius: '50%' }}
+              title="Zoom in"
+              aria-label="Zoom in"
+            >
+              <ZoomIn size={15} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(z - 0.25, 0.5))}
+              className="btn-icon"
+              style={{ width: '30px', height: '30px', color: '#fff', background: 'rgba(255,255,255,0.1)', borderRadius: '50%' }}
+              title="Zoom out"
+              aria-label="Zoom out"
+            >
+              <ZoomOut size={15} />
+            </button>
+            {zoom !== 1 && (
               <button
                 type="button"
-                onClick={() => setZoom((z) => Math.min(z + 0.25, 3))}
+                onClick={() => setZoom(1)}
                 className="btn-icon"
-                style={{ width: '32px', height: '32px', color: '#fff', background: 'rgba(255,255,255,0.1)' }}
-                title="Zoom in"
-                aria-label="Zoom in"
+                style={{ width: '30px', height: '30px', color: '#fff', background: 'rgba(255,255,255,0.1)', borderRadius: '50%' }}
+                title="Reset zoom"
+                aria-label="Reset zoom"
               >
-                <ZoomIn size={16} />
+                <RotateCcw size={13} />
               </button>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.max(z - 0.25, 0.5))}
-                className="btn-icon"
-                style={{ width: '32px', height: '32px', color: '#fff', background: 'rgba(255,255,255,0.1)' }}
-                title="Zoom out"
-                aria-label="Zoom out"
-              >
-                <ZoomOut size={16} />
-              </button>
-              {zoom !== 1 && (
-                <button
-                  type="button"
-                  onClick={() => setZoom(1)}
-                  className="btn-icon"
-                  style={{ width: '32px', height: '32px', color: '#fff', background: 'rgba(255,255,255,0.1)' }}
-                  title="Reset zoom"
-                  aria-label="Reset zoom"
-                >
-                  <RotateCcw size={14} />
-                </button>
-              )}
-            </div>
-          )}
-
-          <a
-            href={file.downloadUrl}
-            download={file.fileName}
-            className="btn btn-primary"
-            style={{ height: '32px', padding: '0 12px', fontSize: '0.8rem', gap: '6px' }}
-            aria-label={`Save ${file.fileName}`}
-          >
-            <Download size={14} strokeWidth={2} />
-            <span>Save</span>
-          </a>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="btn-icon"
-            style={{ width: '32px', height: '32px', color: '#fff', background: 'rgba(255,255,255,0.15)' }}
-            aria-label="Close preview"
-          >
-            <X size={18} strokeWidth={2} />
-          </button>
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Main Content Viewer */}
+      {/* 3. Main Content Viewer Area */}
       <div
         className="preview-content-box"
         onClick={(e) => e.stopPropagation()}
         style={{
-          marginTop: '60px',
-          maxWidth: '92vw',
-          maxHeight: '82vh',
+          flex: 1,
+          width: '100%',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           overflow: isImage ? 'auto' : 'hidden',
-          borderRadius: 'var(--radius-lg, 12px)',
-          boxShadow: '0 24px 60px rgba(0,0,0,0.6)'
+          margin: '64px 0 74px',
+          minHeight: 0
         }}
       >
         {isImage && (
@@ -212,19 +232,20 @@ export function FilePreviewModal({ isOpen, onClose, file }) {
             src={file.downloadUrl}
             alt={file.fileName}
             style={{
-              maxWidth: '90vw',
-              maxHeight: '80vh',
+              maxWidth: '92vw',
+              maxHeight: 'calc(100vh - 160px)',
               transform: `scale(${zoom})`,
               transformOrigin: 'center center',
               transition: 'transform 0.15s ease',
-              borderRadius: 'var(--radius-md, 8px)',
-              objectFit: 'contain'
+              borderRadius: '8px',
+              objectFit: 'contain',
+              boxShadow: '0 20px 60px rgba(0,0,0,0.6)'
             }}
           />
         )}
 
         {isPdf && (
-          <div style={{ width: '88vw', height: '80vh', maxWidth: '1000px', background: '#222', borderRadius: 'var(--radius-md, 8px)', overflow: 'hidden' }}>
+          <div style={{ width: '92vw', height: 'calc(100vh - 170px)', maxWidth: '960px', background: '#222', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 20px 60px rgba(0,0,0,0.6)' }}>
             <iframe
               src={file.downloadUrl}
               title={file.fileName}
@@ -239,10 +260,11 @@ export function FilePreviewModal({ isOpen, onClose, file }) {
             autoPlay
             src={file.downloadUrl}
             style={{
-              maxWidth: '90vw',
-              maxHeight: '78vh',
-              borderRadius: 'var(--radius-md, 8px)',
-              background: '#000'
+              maxWidth: '92vw',
+              maxHeight: 'calc(100vh - 170px)',
+              borderRadius: '12px',
+              background: '#000',
+              boxShadow: '0 20px 60px rgba(0,0,0,0.6)'
             }}
           />
         )}
@@ -251,22 +273,23 @@ export function FilePreviewModal({ isOpen, onClose, file }) {
           <div
             style={{
               background: 'rgba(24, 26, 36, 0.95)',
-              padding: '32px',
-              borderRadius: 'var(--radius-xl, 16px)',
+              padding: '28px 24px',
+              borderRadius: '16px',
               border: '1px solid rgba(255,255,255,0.15)',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: '18px',
-              minWidth: '320px'
+              gap: '16px',
+              width: 'min(360px, 90vw)',
+              boxShadow: '0 20px 60px rgba(0,0,0,0.6)'
             }}
           >
             <div
               style={{
-                width: '64px',
-                height: '64px',
+                width: '60px',
+                height: '60px',
                 borderRadius: '50%',
-                background: 'var(--accent-gradient, linear-gradient(135deg, #6366f1, #8b5cf6))',
+                background: 'linear-gradient(135deg, #6366f1, #8b5cf6)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -274,11 +297,11 @@ export function FilePreviewModal({ isOpen, onClose, file }) {
                 boxShadow: '0 8px 24px rgba(99, 102, 241, 0.35)'
               }}
             >
-              <Music size={32} />
+              <Music size={30} />
             </div>
             <div style={{ textAlign: 'center', color: '#fff' }}>
-              <div style={{ fontWeight: 600, fontSize: '1rem' }}>{file.fileName}</div>
-              {file.fileSize && <div style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.6)', marginTop: '4px' }}>{formatBytes(file.fileSize)}</div>}
+              <div style={{ fontWeight: 600, fontSize: '0.95rem' }}>{file.fileName}</div>
+              {file.fileSize && <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.6)', marginTop: '4px' }}>{formatBytes(file.fileSize)}</div>}
             </div>
             <audio controls autoPlay src={file.downloadUrl} style={{ width: '100%', marginTop: '6px' }} />
           </div>
@@ -287,19 +310,20 @@ export function FilePreviewModal({ isOpen, onClose, file }) {
         {!isImage && !isPdf && !isVideo && !isAudio && textContent !== null && (
           <div
             style={{
-              width: '85vw',
+              width: '92vw',
               maxWidth: '800px',
-              maxHeight: '75vh',
+              maxHeight: 'calc(100vh - 170px)',
               background: 'rgba(16, 18, 26, 0.95)',
               border: '1px solid rgba(255,255,255,0.15)',
-              borderRadius: 'var(--radius-lg, 12px)',
-              padding: '20px',
+              borderRadius: '12px',
+              padding: '16px',
               overflow: 'auto',
               color: '#e2e8f0',
               fontFamily: 'var(--font-mono, monospace)',
-              fontSize: '0.85rem',
+              fontSize: '0.82rem',
               whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word'
+              wordBreak: 'break-word',
+              boxShadow: '0 20px 60px rgba(0,0,0,0.6)'
             }}
           >
             {textContent}
@@ -310,36 +334,86 @@ export function FilePreviewModal({ isOpen, onClose, file }) {
           <div
             style={{
               background: 'rgba(24, 26, 36, 0.95)',
-              padding: '36px',
-              borderRadius: 'var(--radius-xl, 16px)',
+              padding: '32px 24px',
+              borderRadius: '16px',
               border: '1px solid rgba(255,255,255,0.15)',
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: '16px',
+              gap: '14px',
               textAlign: 'center',
               color: '#fff',
-              maxWidth: '380px'
+              maxWidth: '360px',
+              boxShadow: '0 20px 60px rgba(0,0,0,0.6)'
             }}
           >
-            <FileText size={48} strokeWidth={1.5} style={{ color: 'var(--color-text-secondary, #94a3b8)' }} />
+            <FileText size={44} strokeWidth={1.5} style={{ color: 'var(--color-text-secondary, #94a3b8)' }} />
             <div>
-              <div style={{ fontWeight: 600, fontSize: '1.05rem', marginBottom: '6px' }}>{file.fileName}</div>
-              <div style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.65)' }}>
-                {textLoading ? 'Loading preview...' : 'Direct inline preview is not supported for this file type. You can save and open it on your device.'}
+              <div style={{ fontWeight: 600, fontSize: '1rem', marginBottom: '4px' }}>{file.fileName}</div>
+              <div style={{ fontSize: '0.82rem', color: 'rgba(255,255,255,0.65)' }}>
+                {textLoading ? 'Loading preview...' : 'Direct preview is not available for this format. You can download and view it on your device.'}
               </div>
             </div>
-            <a
-              href={file.downloadUrl}
-              download={file.fileName}
-              className="btn btn-primary"
-              style={{ marginTop: '8px', padding: '0 20px', height: '38px', gap: '8px' }}
-            >
-              <Download size={16} strokeWidth={2} />
-              <span>Download File</span>
-            </a>
           </div>
         )}
+      </div>
+
+      {/* 4. Bottom Thumb Action Bar (Cancel Preview & Save File) */}
+      <div
+        className="preview-bottom-dock"
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          position: 'fixed',
+          bottom: 'max(14px, env(safe-area-inset-bottom, 14px))',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '12px',
+          width: 'min(380px, calc(100vw - 28px))',
+          zIndex: 2600
+        }}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          className="btn btn-secondary"
+          style={{
+            flex: 1,
+            height: '44px',
+            borderRadius: '22px',
+            fontSize: '0.88rem',
+            fontWeight: 600,
+            gap: '8px',
+            background: 'rgba(30, 32, 44, 0.9)',
+            borderColor: 'rgba(255, 255, 255, 0.18)',
+            color: '#ffffff',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+            backdropFilter: 'blur(12px)',
+            WebkitBackdropFilter: 'blur(12px)'
+          }}
+        >
+          <X size={18} strokeWidth={2.5} />
+          <span>Cancel Preview</span>
+        </button>
+
+        <a
+          href={file.downloadUrl}
+          download={file.fileName}
+          className="btn btn-primary"
+          style={{
+            flex: 1,
+            height: '44px',
+            borderRadius: '22px',
+            fontSize: '0.88rem',
+            fontWeight: 600,
+            gap: '8px',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.5)'
+          }}
+        >
+          <Download size={18} strokeWidth={2} />
+          <span>Save File</span>
+        </a>
       </div>
     </div>
   );
