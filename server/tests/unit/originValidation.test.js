@@ -16,7 +16,16 @@ describe('originValidation', () => {
       true
     );
     assert.equal(
+      isOriginAllowed('https://quickdrop.onrender.com', true, ['http://localhost:5173', 'http://localhost:5000'], 'quickdrop.onrender.com'),
+      true,
+      'Must allow deployed domain when only default localhost origins are in config'
+    );
+    assert.equal(
       isOriginAllowed('https://malicious.com', true, [], 'quickdrop.onrender.com'),
+      false
+    );
+    assert.equal(
+      isOriginAllowed('https://malicious.com', true, ['http://localhost:5173'], 'quickdrop.onrender.com'),
       false
     );
   });
