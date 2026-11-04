@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { formatBytes } from '../utils/formatBytes.js';
 import { hapticTap } from '../utils/soundEffects.js';
+import { isImageMime, isVideoMime, isAudioMime } from '../utils/fileUtils.js';
+import { FilePreviewModal } from './FilePreviewModal.jsx';
 import {
   FileText,
   Image as ImageIcon,
@@ -9,6 +11,7 @@ import {
   Archive,
   Code,
   File,
+  Eye,
   ArrowUpRight,
   ArrowDownLeft,
   CheckCircle2,
@@ -97,6 +100,7 @@ export function RoomTimeline({
   const [expandedBatchIds, setExpandedBatchIds] = useState(new Set());
   const [unreadCount, setUnreadCount] = useState(0);
   const [isNearBottom, setIsNearBottom] = useState(true);
+  const [previewFile, setPreviewFile] = useState(null);
 
   // Merge and sort all items chronologically
   const unifiedTimeline = useMemo(() => {
@@ -447,7 +451,13 @@ export function RoomTimeline({
               if (item.kind === 'transfer') {
                 const tx = item.data;
                 const isSelf = tx.direction === 'send';
-                const isImage = (tx.fileType && tx.fileType.startsWith('image/')) || Boolean(tx.url);
+                const mime = (tx.mimeType || tx.fileType || '').toLowerCase();
+                const downloadUrl = tx.downloadUrl || tx.url || null;
+                const isImage = isImageMime(mime, tx.fileName) && Boolean(downloadUrl);
+                const isPdf = (mime.includes('pdf') || /\.pdf$/i.test(tx.fileName)) && Boolean(downloadUrl);
+                const isVideo = isVideoMime(mime, tx.fileName) && Boolean(downloadUrl);
+                const isAudio = isAudioMime(mime, tx.fileName) && Boolean(downloadUrl);
+                const canPreview = tx.status === 'completed' && downloadUrl && (isImage || isPdf || isVideo || isAudio);
 
                 return (
                   <div
@@ -457,12 +467,17 @@ export function RoomTimeline({
                     <div className="transfer-bubble">
                       <div className="transfer-bubble-top">
                         {/* File preview / icon */}
-                        <div className="transfer-visual">
-                          {isImage && tx.url ? (
-                            <img src={tx.url} alt="" className="transfer-thumb" />
+                        <div
+                          className="transfer-visual"
+                          onClick={() => canPreview && setPreviewFile({ fileName: tx.fileName, fileSize: tx.fileSize, downloadUrl, mimeType: mime })}
+                          style={{ cursor: canPreview ? 'pointer' : 'default' }}
+                          title={canPreview ? 'Click to preview' : ''}
+                        >
+                          {isImage && downloadUrl ? (
+                            <img src={downloadUrl} alt="" className="transfer-thumb" />
                           ) : (
                             <div className="transfer-icon-tile">
-                              {getFileCategoryIcon(tx.fileType, tx.fileName)}
+                              {getFileCategoryIcon(tx.mimeType || tx.fileType, tx.fileName)}
                             </div>
                           )}
                         </div>
@@ -530,6 +545,20 @@ export function RoomTimeline({
 
                         {/* Actions */}
                         <div className="transfer-actions">
+                          {canPreview && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewFile({ fileName: tx.fileName, fileSize: tx.fileSize, downloadUrl, mimeType: mime })}
+                              className="btn btn-secondary btn-transfer-action"
+                              style={{ height: '30px', padding: '0 8px', fontSize: '0.75rem', gap: '4px' }}
+                              title="Preview file"
+                              aria-label={`Preview ${tx.fileName}`}
+                            >
+                              <Eye size={12} strokeWidth={2} />
+                              <span className="btn-label-desktop">Preview</span>
+                            </button>
+                          )}
+
                           {tx.status === 'completed' && tx.downloadUrl && (
                             <a
                               href={tx.downloadUrl}
@@ -614,6 +643,13 @@ export function RoomTimeline({
           <span>New items ({unreadCount})</span>
         </button>
       )}
+
+      {/* Universal File Preview Lightbox Modal */}
+      <FilePreviewModal
+        isOpen={Boolean(previewFile)}
+        onClose={() => setPreviewFile(null)}
+        file={previewFile}
+      />
     </div>
   );
 }

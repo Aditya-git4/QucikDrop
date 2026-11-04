@@ -48,20 +48,12 @@ export function RoomComposer({
   const audioChunksRef = useRef([]);
   const recordingTimerRef = useRef(null);
 
-  // Auto-grow textarea up to 5 lines, then scroll
+  // Text box height is locked; internal scroll for long text
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    if (!inputText) {
-      el.style.height = '38px';
-      el.style.overflowY = 'hidden';
-      return;
-    }
-    const scrollH = el.scrollHeight;
-    const newHeight = Math.min(scrollH, 120); // max 5 lines ~ 120px
-    el.style.height = `${Math.max(newHeight, 38)}px`;
-    el.style.overflowY = scrollH > 120 ? 'auto' : 'hidden';
+    el.style.height = '38px';
+    el.style.overflowY = 'auto';
   }, [inputText]);
 
   // Handle outside click to close popovers
@@ -304,7 +296,7 @@ export function RoomComposer({
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
             disabled={disabled}
-            placeholder={disabledReason || "Type a message or drop files anywhere..."}
+            placeholder={disabledReason || "Type a message..."}
             className="composer-textarea"
             aria-label="Type message"
           />

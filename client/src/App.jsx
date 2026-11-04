@@ -296,6 +296,11 @@ export function App() {
     if (isStartingNewRoomRef.current) return;
     isStartingNewRoomRef.current = true;
 
+    // Defend against React synthetic event objects being passed from button onClick
+    const validName = typeof customName === 'string' && customName.trim() ? customName.trim() : null;
+    const validPinReq = typeof reqPin === 'boolean' ? reqPin : false;
+    const validPin = typeof pinCode === 'string' && /^\d{4}$/.test(pinCode.trim()) ? pinCode.trim() : null;
+
     try {
       // 1. Strictly sequential: end old session first and wait for teardown to finish
       await endSession('new_room_started');
@@ -315,7 +320,7 @@ export function App() {
       }
 
       // 5. Start fresh session once
-      await startFreshSession(customName || myDeviceName, reqPin, pinCode);
+      await startFreshSession(validName || myDeviceName, validPinReq, validPin);
     } catch (err) {
       console.error('Error starting new room session:', err);
     } finally {

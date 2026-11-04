@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { RoomSidebar } from '../components/RoomSidebar.jsx';
 import { RoomTimeline } from '../components/RoomTimeline.jsx';
 import { RoomComposer } from '../components/RoomComposer.jsx';
+import { MediaBox } from '../components/MediaBox.jsx';
 import { WaitingRoomView } from '../components/WaitingRoomView.jsx';
 import { FullWindowDropZone } from '../components/FullWindowDropZone.jsx';
 import { JoinApprovalModal } from '../components/JoinApprovalModal.jsx';
@@ -27,7 +28,9 @@ import {
   AlertCircle,
   Clock,
   Minimize2,
-  Share2
+  Share2,
+  MessageSquare,
+  Film
 } from 'lucide-react';
 
 /**
@@ -97,6 +100,7 @@ export function Room({
   const [showDiagnosticsModal, setShowDiagnosticsModal] = useState(false);
   const [soundActive, setSoundActive] = useState(() => isSoundEnabled());
   const [pasteNotice, setPasteNotice] = useState(null);
+  const [activeTab, setActiveTab] = useState('chat'); // 'chat' | 'media'
 
   const isConnected = roomStatus === 'connected';
   const isTerminated = ['closed', 'expired', 'error'].includes(roomStatus);
@@ -416,7 +420,7 @@ export function Room({
               {showNewRoom && (
                 <button
                   type="button"
-                  onClick={onStartFreshSession}
+                  onClick={() => (onStartFreshSession ? onStartFreshSession() : onReset?.())}
                   className="btn btn-primary btn-new-room-action"
                   aria-label="Start New Room"
                   title="Start new room"
@@ -438,7 +442,7 @@ export function Room({
               {showNewRoom && (
                 <button
                   type="button"
-                  onClick={onStartFreshSession}
+                  onClick={() => (onStartFreshSession ? onStartFreshSession() : onReset?.())}
                   className="btn btn-primary"
                 >
                   <Plus size={14} strokeWidth={2} />
@@ -523,7 +527,7 @@ export function Room({
               onRenewInvite={onRenewInvite}
             />
 
-            {/* Zone 2: Main Column (Unified Timeline + Pinned Composer) */}
+            {/* Zone 2: Main Column (Segmented Tab Bar + Timeline / MediaBox + Pinned Composer) */}
             <main className="room-main-column">
               {/* State 1: Local network drop */}
               {(webrtcStatus === 'connecting' || webrtcStatus === 'disconnected') && !isPeerReconnecting && (
@@ -566,23 +570,71 @@ export function Room({
                 </div>
               )}
 
-              <RoomTimeline
-                messages={messages}
-                transfers={transfers}
-                myDeviceName={myDeviceName}
-                peerDeviceName={peerDeviceName}
-                onRetryTransfer={onRetryTransfer}
-                onCancelTransfer={onCancelTransfer}
-                connectionType={connectionType}
-              />
-
-              <div className="room-composer-wrapper">
-                <RoomComposer
-                  onSendMessage={onSendMessage}
-                  onFilesSelected={onFilesSelected}
-                  disabled={!isConnected}
-                />
+              {/* Segmented Switcher Bar: Chat vs Media */}
+              <div className="room-nav-tabs" role="tablist" aria-label="Room views">
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-chat"
+                  aria-selected={activeTab === 'chat'}
+                  aria-controls="panel-chat"
+                  className={`room-nav-tab ${activeTab === 'chat' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('chat')}
+                >
+                  <MessageSquare size={15} strokeWidth={2} />
+                  <span>Chat</span>
+                  {messages.length > 0 && (
+                    <span className="room-tab-badge">{messages.length}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="tab-media"
+                  aria-selected={activeTab === 'media'}
+                  aria-controls="panel-media"
+                  className={`room-nav-tab ${activeTab === 'media' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('media')}
+                >
+                  <Film size={15} strokeWidth={2} />
+                  <span>Media & Files</span>
+                  {transfers.length > 0 && (
+                    <span className="room-tab-badge">{transfers.length}</span>
+                  )}
+                </button>
               </div>
+
+              {activeTab === 'chat' ? (
+                <div id="panel-chat" role="tabpanel" aria-labelledby="tab-chat" className="room-tab-panel">
+                  <RoomTimeline
+                    messages={messages}
+                    transfers={transfers}
+                    myDeviceName={myDeviceName}
+                    peerDeviceName={peerDeviceName}
+                    onRetryTransfer={onRetryTransfer}
+                    onCancelTransfer={onCancelTransfer}
+                    connectionType={connectionType}
+                  />
+
+                  <div className="room-composer-wrapper">
+                    <RoomComposer
+                      onSendMessage={onSendMessage}
+                      onFilesSelected={onFilesSelected}
+                      disabled={!isConnected}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div id="panel-media" role="tabpanel" aria-labelledby="tab-media" className="room-tab-panel room-tab-panel-media">
+                  <MediaBox
+                    transfers={transfers}
+                    onFilesSelected={onFilesSelected}
+                    onRetryTransfer={onRetryTransfer}
+                    onCancelTransfer={onCancelTransfer}
+                    disabled={!isConnected}
+                  />
+                </div>
+              )}
             </main>
 
             {/* Mobile Bottom Sheet Backdrop & Sheet */}
@@ -690,7 +742,7 @@ export function Room({
                       <span>Try again</span>
                     </button>
                   )}
-                  <button type="button" onClick={onStartFreshSession || onReset} className="btn btn-secondary">
+                  <button type="button" onClick={() => (onStartFreshSession ? onStartFreshSession() : onReset?.())} className="btn btn-secondary">
                     <Plus size={15} />
                     <span>Start your own room</span>
                   </button>
@@ -700,7 +752,7 @@ export function Room({
                   <button type="button" onClick={onReset} className="btn btn-secondary">
                     Return to Home
                   </button>
-                  <button type="button" onClick={onStartFreshSession || onReset} className="btn btn-primary">
+                  <button type="button" onClick={() => (onStartFreshSession ? onStartFreshSession() : onReset?.())} className="btn btn-primary">
                     <Plus size={15} />
                     <span>Start your own room</span>
                   </button>
@@ -709,7 +761,7 @@ export function Room({
                 <>
                   <button
                     type="button"
-                    onClick={onStartFreshSession || onReset}
+                    onClick={() => (onStartFreshSession ? onStartFreshSession() : onReset?.())}
                     className="btn btn-primary"
                   >
                     <Plus size={16} strokeWidth={2} />
@@ -743,7 +795,7 @@ export function Room({
             <div className="connecting-actions">
               <button
                 type="button"
-                onClick={onStartFreshSession || onReset}
+                onClick={() => (onStartFreshSession ? onStartFreshSession() : onReset?.())}
                 className="btn btn-secondary"
               >
                 Retry

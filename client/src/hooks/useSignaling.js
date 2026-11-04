@@ -469,7 +469,9 @@ export function useSignaling() {
 
   /** Start a fresh room session: resets state, ensures healthy open WebSocket, and sends room:create */
   const startFreshSession = useCallback(async (deviceName, requirePin = false, pin = null) => {
-    const name = deviceName || myDeviceName;
+    const name = typeof deviceName === 'string' && deviceName.trim() ? deviceName.trim() : myDeviceName;
+    const validPinReq = typeof requirePin === 'boolean' ? requirePin : false;
+    const validPin = typeof pin === 'string' && /^\d{4}$/.test(pin.trim()) ? pin.trim() : null;
     setMyDeviceName(name);
     setErrorMessage(null);
     setErrorCode(null);
