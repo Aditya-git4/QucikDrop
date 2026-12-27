@@ -3,6 +3,7 @@ import { RoomSidebar } from '../components/RoomSidebar.jsx';
 import { RoomTimeline } from '../components/RoomTimeline.jsx';
 import { RoomComposer } from '../components/RoomComposer.jsx';
 import { MediaBox } from '../components/MediaBox.jsx';
+import { KeepTabOpenHint } from '../components/KeepTabOpenHint.jsx';
 import { WaitingRoomView } from '../components/WaitingRoomView.jsx';
 import { FullWindowDropZone } from '../components/FullWindowDropZone.jsx';
 import { JoinApprovalModal } from '../components/JoinApprovalModal.jsx';
@@ -618,6 +619,9 @@ export function Room({
                   />
 
                   <div className="room-composer-wrapper">
+                    <KeepTabOpenHint
+                      activeCount={transfers.filter((t) => t.status === 'transferring').length}
+                    />
                     <RoomComposer
                       onSendMessage={onSendMessage}
                       onFilesSelected={onFilesSelected}

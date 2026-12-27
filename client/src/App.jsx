@@ -3,8 +3,8 @@ import { useSignaling } from './hooks/useSignaling.js';
 import { useWebRTC } from './hooks/useWebRTC.js';
 import { useFileTransfer } from './hooks/useFileTransfer.js';
 import { Home } from './pages/Home.jsx';
-import { Room } from './pages/Room.jsx';
 import { ConnectionBanner } from './components/ConnectionBanner.jsx';
+import { InAppBrowserBanner } from './components/InAppBrowserBanner.jsx';
 import { ErrorMessage } from './components/ErrorMessage.jsx';
 import { DebugLog } from './components/DebugLog.jsx';
 import { ActiveSessionBanner } from './components/ActiveSessionBanner.jsx';
@@ -12,6 +12,8 @@ import { FloatingRoomBubble } from './components/FloatingRoomBubble.jsx';
 import { resolveCurrentView, calculateUnreadCount, isSessionLive, canStartNewRoom } from './utils/navigationState.js';
 import { parseInvitationFromUrl, getRoomSession } from './utils/roomUtils.js';
 import { Radio, Download, Sun, Moon, AlertCircle } from 'lucide-react';
+
+const Room = React.lazy(() => import('./pages/Room.jsx').then((m) => ({ default: m.Room })));
 
 const isDemoMode = import.meta.env.DEV && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1';
 
@@ -572,6 +574,9 @@ export function App() {
             </div>
           )}
 
+          {/* Embedded WebView warning (WhatsApp, Instagram, Telegram, etc.) */}
+          <InAppBrowserBanner />
+
           {/* Banner only appears inside a room session, never scaring users on landing */}
           {isInRoomView && <ConnectionBanner status={connectionStatus} />}
 
@@ -601,6 +606,7 @@ export function App() {
               onReturnToSession={handleReturnToRoom}
             />
           ) : (
+            <React.Suspense fallback={<div className="room-loading-shell" role="status" aria-live="polite">Loading room…</div>}>
             <Room
               roomId={roomId || ''}
               joinToken={joinToken}
@@ -651,6 +657,7 @@ export function App() {
               onRenewInvite={renewInvite}
               onMinimize={handleMinimizeRoom}
             />
+            </React.Suspense>
           )}
         </ErrorBoundary>
       </main>

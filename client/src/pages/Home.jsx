@@ -1,25 +1,38 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { getDeviceDefaultName } from '../utils/roomUtils.js';
 import { isValidRoomId, isValidJoinToken } from '../utils/validateInput.js';
 import { HeroMascot } from '../components/HeroMascot.jsx';
+import { RadarField } from '../components/motion/RadarField.jsx';
+import { PhoneChatDemo } from '../components/motion/PhoneChatDemo.jsx';
+import { WorksOnRow } from '../components/motion/WorksOnRow.jsx';
 import {
   Share2,
   RefreshCw,
   ShieldCheck,
-  Clock,
-  Globe,
-  Download,
   ArrowRight,
   ArrowUpRight,
-  Laptop,
   Smartphone,
   CheckCircle2,
   Link2,
   X,
-  Sparkles,
   Zap,
   Lock
 } from 'lucide-react';
+
+const HERO_RADAR_AVATARS = [
+  { id: 'av-1', name: 'Pixel 8', angle: 30, ring: 3, label: 'Pixel 8', mood: 'happy' },
+  { id: 'av-2', name: 'Windows PC', angle: 75, ring: 2, label: 'Windows PC', mood: 'curious' },
+  { id: 'av-3', name: 'MacBook Air', angle: 120, ring: 4, label: 'MacBook Air', mood: 'happy' },
+  { id: 'av-4', name: 'iPad Pro', angle: 160, ring: 2, mood: 'happy' },
+  { id: 'av-5', name: 'Linux ThinkPad', angle: 195, ring: 3, mood: 'curious' },
+  { id: 'av-6', name: 'iPhone 15', angle: 235, ring: 2, label: 'iPhone 15', mood: 'happy' },
+  { id: 'av-7', name: 'Galaxy Tab', angle: 275, ring: 4, mood: 'curious' },
+  { id: 'av-8', name: 'Desktop Workstation', angle: 310, ring: 3, mood: 'happy' },
+  { id: 'av-9', name: 'Ubuntu Server', angle: 345, ring: 2, mood: 'curious' },
+  { id: 'av-10', name: 'Mac mini', angle: 55, ring: 4, mood: 'happy' },
+  { id: 'av-11', name: 'Pixel Fold', angle: 140, ring: 3, mood: 'happy' },
+  { id: 'av-12', name: 'Surface Laptop', angle: 215, ring: 4, mood: 'curious' }
+];
 
 /**
  * Modern product landing page for QuickDrop inspired by high-polish 3D character hero mockups:
@@ -78,6 +91,39 @@ export function Home({
   });
 
   const heroTheme = propHeroTheme || localHeroTheme;
+
+  // Scroll scatter state (rAF throttled single listener updating progress 0 to 1)
+  const [scatterProgress, setScatterProgress] = useState(0);
+  const heroSectionRef = useRef(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    let ticking = false;
+
+    const handleScroll = () => {
+      if (!ticking) {
+        window.requestAnimationFrame(() => {
+          if (!heroSectionRef.current) {
+            ticking = false;
+            return;
+          }
+          const rect = heroSectionRef.current.getBoundingClientRect();
+          const height = rect.height || 600;
+          const scrollDist = -rect.top;
+          const progress = Math.max(0, Math.min(1, scrollDist / (height * 0.75)));
+          setScatterProgress(progress);
+          ticking = false;
+        });
+        ticking = true;
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    handleScroll();
+
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
 
   const handleSetHeroTheme = (theme) => {
     if (onSetHeroTheme) {
@@ -189,23 +235,31 @@ export function Home({
       {/* ====================================================================
           1. Hero Showcase Section (Clean, Bold, Direct)
           ==================================================================== */}
-      <section className="hero-showcase-section" aria-label="QuickDrop Hero Showcase">
+      <section ref={heroSectionRef} className="hero-showcase-section" aria-label="QuickDrop Hero Showcase">
         <div className="hero-showcase-card">
-          <div className="hero-showcase-grid">
+          {/* RadarField centered behind the headline and buttons */}
+          <RadarField
+            avatars={HERO_RADAR_AVATARS}
+            sweepDuration={8}
+            scatterProgress={scatterProgress}
+            className="hero-radar-backdrop scroll-timeline-active"
+          />
+
+          <div className="hero-showcase-grid" style={{ position: 'relative', zIndex: 3 }}>
             {/* Left Column: Headlines, CTAs, Join Flow */}
             <div className="hero-showcase-left">
-              <h1 className="hero-headline">
+              <h1 className="hero-headline hero-headline-rise">
                 {heroTheme === 'solar'
                   ? 'Send files straight to the screen next to you.'
                   : 'Fast, direct transfers across any two devices.'}
               </h1>
 
-              <p className="hero-subtext">
-                AirDrop-grade sharing that works in any browser. No accounts, no cloud storage, and no file size limits. Just open, scan, and drop.
+              <p className="hero-subtext hero-headline-rise">
+                Direct browser-to-browser file sharing. No accounts, no cloud storage, and no artificial size limits. Open, scan, and drop.
               </p>
 
               {/* Primary CTA Area */}
-              <div className="hero-cta-group">
+              <div className="hero-cta-group hero-buttons-rise">
                 {!showJoinFlow ? (
                   <>
                     <div className="hero-cta-buttons">
@@ -298,12 +352,15 @@ export function Home({
                         </>
                       )}
                     </div>
+
+                    {/* Works On Platform Row */}
+                    <WorksOnRow />
                   </>
                 ) : (
                   /* Inline Join Flow */
                   <div className="screen-join-flow-card">
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: '0.94rem', fontWeight: 700, color: '#ffffff' }}>
+                      <span className="screen-join-title">
                         Join a room
                       </span>
                       <button
@@ -321,7 +378,7 @@ export function Home({
                     </div>
 
                     <form onSubmit={handleJoinSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      <label htmlFor="paste-link-input" style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.85)', fontWeight: 600 }}>
+                      <label htmlFor="paste-link-input" className="screen-join-label">
                         Paste invite link or scan QR code
                       </label>
                       <input
@@ -410,7 +467,54 @@ export function Home({
       </section>
 
       {/* ====================================================================
-          2. How It Works (3 Numbered Steps)
+          2. Chat & File Sharing Interactive Demo ("Send anything, from any device")
+          ==================================================================== */}
+      <section className="section chat-demo-section" aria-label="QuickDrop Interactive Demo">
+        <div className="section-header">
+          <h2 className="section-title">Send anything, from any device</h2>
+          <p className="section-subtitle">
+            Zero friction transfers with instant verified integrity. Drop large archives, images, or chat messages right from your browser.
+          </p>
+        </div>
+
+        <div className="chat-demo-layout">
+          <div className="chat-demo-phone-col">
+            <PhoneChatDemo />
+          </div>
+          <div className="chat-demo-perks-col">
+            <div className="chat-demo-perk-item">
+              <div className="perk-icon-wrap">
+                <Zap size={22} strokeWidth={2} />
+              </div>
+              <div className="perk-text-wrap">
+                <h4>Peer-to-peer line rate</h4>
+                <p>Direct WebRTC DataChannel streams files at your local network's maximum physical throughput with zero server hops.</p>
+              </div>
+            </div>
+            <div className="chat-demo-perk-item">
+              <div className="perk-icon-wrap">
+                <ShieldCheck size={22} strokeWidth={2} />
+              </div>
+              <div className="perk-text-wrap">
+                <h4>Chunk-by-chunk cryptographic verification</h4>
+                <p>Every packet is SHA-256 hashed and verified in browser memory before being assembled into the final file.</p>
+              </div>
+            </div>
+            <div className="chat-demo-perk-item">
+              <div className="perk-icon-wrap">
+                <Lock size={22} strokeWidth={2} />
+              </div>
+              <div className="perk-text-wrap">
+                <h4>Ephemeral and private</h4>
+                <p>No account, no tracking cookies, and no files ever touched by cloud storage or databases. Ephemeral rooms self-destruct.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ====================================================================
+          3. How It Works (3 Numbered Steps)
           ==================================================================== */}
       <section id="how-it-works" className="section">
         <div className="section-header">
@@ -461,9 +565,9 @@ export function Home({
           ==================================================================== */}
       <section id="features" className="section" style={{ paddingTop: 0 }}>
         <div className="section-header">
-          <h2 className="section-title">Engineered for speed and discretion</h2>
+          <h2 className="section-title">How transfers travel</h2>
           <p className="section-subtitle">
-            Built from the ground up for friction-free transfers with honest cryptographic guarantees.
+            Direct peer-to-peer first, with an in-memory encrypted relay when firewalls get in the way.
           </p>
         </div>
 
@@ -477,13 +581,8 @@ export function Home({
             </div>
             <h3 className="arch-pillar-title">WebRTC DataChannel</h3>
             <p className="arch-pillar-desc">
-              When both devices share a network or can traverse NAT, data packets stream directly peer-to-peer. No intermediate server touches the transfer, delivering line-rate speed.
+              When both devices can reach each other, files stream directly over WebRTC with no server in the middle.
             </p>
-            <div className="arch-pillar-specs">
-              <span className="arch-spec-chip">Zero Server Hops</span>
-              <span className="arch-spec-chip">Local Wi-Fi Speed</span>
-              <span className="arch-spec-chip">No Size Limits</span>
-            </div>
           </div>
 
           <div className="arch-pillar-card">
@@ -493,15 +592,10 @@ export function Home({
               </div>
               <span className="arch-pillar-tag">Encrypted Relay</span>
             </div>
-            <h3 className="arch-pillar-title">In-Memory Transit Only</h3>
+            <h3 className="arch-pillar-title">In-Memory Fallback</h3>
             <p className="arch-pillar-desc">
-              If cellular carriers or corporate firewalls block direct links, encrypted chunks stream through ephemeral server RAM. Chunks are forwarded instantly and never written to disk or database.
+              When strict NAT or corporate firewalls block direct links, encrypted chunks pass through RAM only—never written to disk.
             </p>
-            <div className="arch-pillar-specs">
-              <span className="arch-spec-chip">RAM Buffer Only</span>
-              <span className="arch-spec-chip">Zero Disk Writes</span>
-              <span className="arch-spec-chip">End-to-End Keyed</span>
-            </div>
           </div>
 
           <div className="arch-pillar-card">
@@ -509,17 +603,12 @@ export function Home({
               <div className="arch-pillar-icon-wrap">
                 <ShieldCheck size={22} strokeWidth={1.75} />
               </div>
-              <span className="arch-pillar-tag">Ephemeral Rooms</span>
+              <span className="arch-pillar-tag">Ephemeral</span>
             </div>
-            <h3 className="arch-pillar-title">Self-Destructing Sessions</h3>
+            <h3 className="arch-pillar-title">Temporary Rooms</h3>
             <p className="arch-pillar-desc">
-              Rooms dissolve automatically on disconnect or after 10 minutes of inactivity. High-entropy single-use tokens ensure stranger-proof access without requiring accounts or logins.
+              Waiting rooms expire after 10 minutes, connected rooms after 30 minutes of inactivity, with single-use invite tokens and optional PIN lock.
             </p>
-            <div className="arch-pillar-specs">
-              <span className="arch-spec-chip">Single-Use Tokens</span>
-              <span className="arch-spec-chip">10m Inactivity TTL</span>
-              <span className="arch-spec-chip">No Tracking</span>
-            </div>
           </div>
         </div>
       </section>
@@ -530,14 +619,11 @@ export function Home({
       <section id="privacy" className="section" style={{ paddingTop: 0 }}>
         <div className="privacy-card">
           <div className="privacy-content">
-            <span style={{ fontSize: 'var(--font-size-xs)', fontWeight: 700, color: 'var(--color-brand)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-              Zero-Persistence Guarantee
-            </span>
             <h2 className="section-title" style={{ fontSize: 'var(--font-size-2xl)' }}>
               Files are never stored on our servers.
             </h2>
             <p style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)', lineHeight: 1.6 }}>
-              QuickDrop is designed around zero persistence. We do not operate a file database, cloud storage bucket, or user account directory.
+              QuickDrop has no file database, no cloud bucket, and no accounts.
             </p>
           </div>
 
@@ -545,21 +631,21 @@ export function Home({
             <div className="privacy-point">
               <CheckCircle2 className="privacy-point-icon" size={18} strokeWidth={1.75} />
               <div className="privacy-point-text">
-                <strong>Direct connections:</strong> When network conditions permit, files travel straight between your devices without passing through our relay.
+                <strong>Direct connections:</strong> When network conditions permit, files travel straight between your devices.
               </div>
             </div>
 
             <div className="privacy-point">
               <CheckCircle2 className="privacy-point-icon" size={18} strokeWidth={1.75} />
               <div className="privacy-point-text">
-                <strong>Transient relay:</strong> When firewalls prevent a direct link, encrypted packets stream through memory and are immediately forwarded. Nothing is ever written to disk.
+                <strong>Transient relay:</strong> When firewalls block a direct link, encrypted packets pass through memory and are forwarded immediately.
               </div>
             </div>
 
             <div className="privacy-point">
               <CheckCircle2 className="privacy-point-icon" size={18} strokeWidth={1.75} />
               <div className="privacy-point-text">
-                <strong>Ephemeral rooms:</strong> Room links evaporate once a transfer concludes or after 10 minutes. There is no historical trail.
+                <strong>Short-lived rooms:</strong> Sessions expire automatically once idle (10 min waiting, 30 min connected) or when you leave.
               </div>
             </div>
           </div>

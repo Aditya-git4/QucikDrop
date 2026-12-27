@@ -285,6 +285,19 @@ body[data-in-room="true"] #root {
   overflow: hidden;
 }
 
+/* Screen reader visually hidden utility */
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border-width: 0 !important;
+}
+
 /* ==========================================================================
    Static Spotlight Background & Ambient Radiant Glow
    ========================================================================== */
@@ -874,24 +887,87 @@ body[data-transfer-active="true"] .circuit-pulse,
 
 .hero-showcase-card {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   border-radius: 28px;
-  overflow: hidden;
+  overflow: visible;
   box-shadow:
     0 32px 72px -16px rgba(0, 0, 0, 0.5),
     0 12px 32px -8px rgba(0, 0, 0, 0.3),
     inset 0 1px 1px rgba(255, 255, 255, 0.2);
   transition: background 400ms ease, box-shadow 400ms ease;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 
 [data-hero-theme="solar"] .hero-showcase-card {
-  background: linear-gradient(135deg, #f59e0b 0%, #f5af19 45%, #fb923c 100%);
+  background: radial-gradient(circle at 75% 50%, rgba(245, 158, 11, 0.28) 0%, rgba(28, 20, 14, 0.9) 58%, rgba(13, 15, 22, 0.96) 100%);
+  border: 1px solid rgba(245, 158, 11, 0.32);
   color: #ffffff;
 }
 
 [data-hero-theme="cosmic"] .hero-showcase-card {
-  background: linear-gradient(135deg, #b55cdb 0%, #9333ea 50%, #7928ca 100%);
+  background: radial-gradient(circle at 75% 50%, rgba(168, 85, 247, 0.28) 0%, rgba(32, 18, 48, 0.9) 58%, rgba(13, 15, 22, 0.96) 100%);
+  border: 1px solid rgba(168, 85, 247, 0.32);
   color: #ffffff;
+}
+
+[data-theme="light"][data-hero-theme="solar"] .hero-showcase-card {
+  background: radial-gradient(circle at 75% 50%, rgba(245, 158, 11, 0.14) 0%, rgba(255, 255, 255, 0.92) 60%, #ffffff 100%);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  box-shadow: 0 24px 60px -16px rgba(245, 158, 11, 0.15), 0 4px 20px rgba(0, 0, 0, 0.05);
+  color: #0f172a;
+}
+
+[data-theme="light"][data-hero-theme="cosmic"] .hero-showcase-card {
+  background: radial-gradient(circle at 75% 50%, rgba(168, 85, 247, 0.14) 0%, rgba(255, 255, 255, 0.92) 60%, #ffffff 100%);
+  border: 1px solid rgba(168, 85, 247, 0.25);
+  box-shadow: 0 24px 60px -16px rgba(168, 85, 247, 0.15), 0 4px 20px rgba(0, 0, 0, 0.05);
+  color: #0f172a;
+}
+
+[data-theme="light"] .hero-headline {
+  color: #0f172a;
+}
+
+[data-theme="light"] .hero-subtext {
+  color: #334155;
+}
+
+[data-hero-theme="solar"] .btn-hero-launch {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.35);
+}
+
+[data-hero-theme="cosmic"] .btn-hero-launch {
+  background: linear-gradient(135deg, #a855f7, #7c3aed);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 8px 24px rgba(168, 85, 247, 0.35);
+}
+
+.btn-hero-ghost {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+[data-theme="light"] .btn-hero-ghost {
+  background: rgba(0, 0, 0, 0.05);
+  border-color: rgba(0, 0, 0, 0.15);
+  color: #0f172a;
+}
+
+.hero-radar-backdrop {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 100%;
+  height: 100%;
+  min-height: 600px;
+  z-index: 1;
 }
 
 /* Screen Content Grid */
@@ -5289,3 +5365,262 @@ details[open] .faq-summary::after {
 
 
 
+
+/* ============================================================================
+   In-App Browser Banner & Keep-Tab-Open Hint (AlterSend-inspired reliability)
+   ============================================================================ */
+.inapp-browser-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: var(--max-width, 1120px);
+  margin: 10px auto 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-status-relay, #f59e0b) 12%, var(--color-surface, #15171e));
+  border: 1px solid color-mix(in srgb, var(--color-status-relay, #f59e0b) 35%, transparent);
+  color: var(--color-text-primary);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.inapp-browser-icon {
+  flex-shrink: 0;
+  color: var(--color-status-relay, #f59e0b);
+}
+
+.inapp-browser-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.inapp-browser-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated, var(--color-surface));
+  color: var(--color-text-primary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.inapp-browser-copy:hover {
+  border-color: var(--color-brand);
+}
+
+.inapp-browser-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.inapp-browser-close:hover {
+  color: var(--color-text-primary);
+}
+
+.keep-tab-open-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 0.76rem;
+  color: var(--color-text-secondary);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+}
+
+.room-loading-shell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40vh;
+  color: var(--color-text-secondary);
+  font-size: 0.9rem;
+}
+
+/* ============================================================================
+   Light Mode Contrast Fixes (Hero Pill, Carousel Controls, Waiting Room)
+   ============================================================================ */
+:root[data-theme="light"] .hero-device-pill {
+  color: #334155;
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme="light"] .device-pill-label {
+  color: #475569;
+  opacity: 1;
+}
+
+:root[data-theme="light"] .device-pill-name {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .device-pill-rename {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .hero-device-inline-input {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(15, 23, 42, 0.25);
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .hero-device-save-btn {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .hero-dot {
+  border-color: rgba(15, 23, 42, 0.45);
+}
+
+:root[data-theme="light"] .hero-dot.active {
+  background: #0f172a;
+  border-color: #0f172a;
+}
+
+:root[data-theme="light"] .hero-next-theme-btn {
+  background: rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .hero-next-theme-btn:hover {
+  background: rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme="light"] .waiting-room-layout {
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow:
+    0 20px 50px rgba(15, 23, 42, 0.12),
+    0 0 36px var(--accent-glow-subtle, rgba(0, 0, 0, 0.05)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+:root[data-theme="light"] .waiting-qr-card {
+  background: #ffffff;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.1);
+}
+
+/* Unified Light-Mode Surfaces & Accent Text Across Every Screen */
+:root[data-theme="light"] {
+  --accent-text-on-light: #b45309; /* Solar high-contrast amber-700 */
+}
+
+:root[data-theme="light"][data-hero-theme="cosmic"] {
+  --accent-text-on-light: #6d28d9; /* Cosmic high-contrast violet-700 */
+}
+
+:root[data-theme="light"] .stepper-item {
+  background: rgba(15, 23, 42, 0.03);
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme="light"] .stepper-item:hover {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: var(--accent-border-hover, rgba(15, 23, 42, 0.25));
+}
+
+:root[data-theme="light"] .stepper-number {
+  color: var(--accent-text-on-light);
+  font-weight: 800;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .approval-modal-card,
+:root[data-theme="light"] .pin-modal-card,
+:root[data-theme="light"] .join-pending-card {
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme="light"] .active-session-banner {
+  background: rgba(255, 255, 255, 0.95);
+  border-color: var(--accent-border, rgba(15, 23, 42, 0.14));
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme="light"] .session-banner-icon-badge,
+:root[data-theme="light"] .session-banner-radio,
+:root[data-theme="light"] .session-progress-tag,
+:root[data-theme="light"] .bubble-icon,
+:root[data-theme="light"] .bubble-progress-pct {
+  color: var(--accent-text-on-light);
+  filter: none;
+}
+
+:root[data-theme="light"] .session-banner-icon-badge .status-dot,
+:root[data-theme="light"] .bubble-status-dot,
+:root[data-theme="light"] .bubble-unread-badge {
+  border-color: #ffffff;
+}
+
+:root[data-theme="light"] .floating-room-bubble {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: var(--accent-border, rgba(15, 23, 42, 0.16));
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16);
+}
+
+.screen-join-title {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.screen-join-label {
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.85);
+  font-weight: 600;
+}
+
+:root[data-theme="light"] .screen-join-flow-card {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme="light"] .screen-join-title {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .screen-join-label {
+  color: #475569;
+}
+
+:root[data-theme="light"] .screen-join-close {
+  color: #475569;
+}
+
+:root[data-theme="light"] .screen-join-input {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .screen-join-input::placeholder {
+  color: #94a3b8;
+}
+
+:root[data-theme="light"] .btn-screen-cancel {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .btn-screen-cancel:hover {
+  background: rgba(15, 23, 42, 0.12);
+}

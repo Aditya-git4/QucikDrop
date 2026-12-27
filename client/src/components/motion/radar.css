@@ -1,0 +1,597 @@
+/* ==========================================================================
+   QuickDrop Radar Motion Identity & Chat Primitives
+   Phase 1 Motion Tokens, Concentric Radar Rings, Conic Sweep & Synchronized Pings
+   ========================================================================== */
+
+:root {
+  /* Motion Tokens */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring-soft: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-spring-snappy: cubic-bezier(0.18, 0.89, 0.32, 1.28);
+  --duration-micro: 120ms;
+  --duration-fast: 220ms;
+  --duration-medium: 420ms;
+  --duration-slow: 900ms;
+  --stagger-step: 70ms;
+
+  /* Theme-aware Radar RGB Tokens (Defaults to Solar Amber) */
+  --radar-accent-rgb: 245, 158, 11;
+  --radar-ring-opacity-mult: 1;
+}
+
+[data-hero-theme="cosmic"] {
+  --radar-accent-rgb: 168, 85, 247;
+}
+
+[data-theme="light"] {
+  --radar-accent-rgb: 234, 88, 12;
+  --radar-ring-opacity-mult: 0.75;
+}
+
+[data-theme="light"][data-hero-theme="cosmic"] {
+  --radar-accent-rgb: 147, 51, 234;
+  --radar-ring-opacity-mult: 0.75;
+}
+
+/* ==========================================================================
+   1. RadarField Container & Canvas
+   ========================================================================== */
+.radar-field-container {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  contain: layout paint;
+  overflow: hidden;
+  z-index: 0;
+  user-select: none;
+  /* Scroll scatter progress driven fade */
+  opacity: calc(1 - var(--p, 0) * 1.25);
+  transition: opacity 150ms linear;
+}
+
+/* Pause running animations when tab hidden or off-screen */
+.radar-field-container.radar-paused .radar-sweep-blade,
+.radar-field-container.radar-paused .radar-avatar-ping-glow,
+.radar-field-container.radar-paused .radar-avatar-ping-target,
+.radar-field-container.radar-paused .device-avatar-wrapper {
+  animation-play-state: paused !important;
+}
+
+/* ==========================================================================
+   2. Concentric Radar Rings & Crosshair Grid
+   ========================================================================== */
+.radar-grid-rings {
+  position: absolute;
+  width: min(840px, 92vw);
+  height: min(840px, 92vw);
+  max-width: 900px;
+  max-height: 900px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: radarRingsEntrance var(--duration-medium, 420ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) backwards;
+}
+
+@keyframes radarRingsEntrance {
+  from {
+    transform: translate(-50%, -50%) scale(0.82);
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+}
+
+.radar-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+/* Ring 1 (innermost) */
+.radar-ring-1 {
+  width: 24%;
+  height: 24%;
+  border: 1px dashed rgba(var(--radar-accent-rgb), calc(0.22 * var(--radar-ring-opacity-mult, 1)));
+}
+
+/* Ring 2 */
+.radar-ring-2 {
+  width: 44%;
+  height: 44%;
+  border: 1px solid rgba(var(--radar-accent-rgb), calc(0.17 * var(--radar-ring-opacity-mult, 1)));
+}
+
+/* Ring 3 */
+.radar-ring-3 {
+  width: 64%;
+  height: 64%;
+  border: 1px dashed rgba(var(--radar-accent-rgb), calc(0.13 * var(--radar-ring-opacity-mult, 1)));
+}
+
+/* Ring 4 */
+.radar-ring-4 {
+  width: 82%;
+  height: 82%;
+  border: 1px solid rgba(var(--radar-accent-rgb), calc(0.09 * var(--radar-ring-opacity-mult, 1)));
+}
+
+/* Ring 5 (outermost subtle horizon) */
+.radar-ring-5 {
+  width: 98%;
+  height: 98%;
+  border: 1px solid rgba(var(--radar-accent-rgb), calc(0.05 * var(--radar-ring-opacity-mult, 1)));
+}
+
+/* Cardinal axes & 30-deg subtle lines */
+.radar-axis {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  pointer-events: none;
+  background: rgba(var(--radar-accent-rgb), calc(0.07 * var(--radar-ring-opacity-mult, 1)));
+}
+
+.radar-axis-v {
+  width: 1px;
+  height: 100%;
+  transform: translate(-50%, -50%);
+}
+
+.radar-axis-h {
+  width: 100%;
+  height: 1px;
+  transform: translate(-50%, -50%);
+}
+
+.radar-axis-d1 {
+  width: 100%;
+  height: 1px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  opacity: 0.5;
+}
+
+.radar-axis-d2 {
+  width: 100%;
+  height: 1px;
+  transform: translate(-50%, -50%) rotate(-45deg);
+  opacity: 0.5;
+}
+
+/* ==========================================================================
+   3. Rotating Conic-Gradient Sweep Wedge
+   8-second linear rotation on ONE single element using transform: rotate.
+   ========================================================================== */
+.radar-sweep-blade {
+  position: absolute;
+  width: min(840px, 92vw);
+  height: min(840px, 92vw);
+  max-width: 900px;
+  max-height: 900px;
+  left: 50%;
+  top: 50%;
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform;
+  /* Starts at 12 o'clock (0deg) to match avatar angle coordinate system */
+  background: conic-gradient(
+    from 0deg at 50% 50%,
+    rgba(var(--radar-accent-rgb), 0.26) 0deg,
+    rgba(var(--radar-accent-rgb), 0.08) 28deg,
+    rgba(var(--radar-accent-rgb), 0.02) 55deg,
+    transparent 75deg,
+    transparent 360deg
+  );
+  mask-image: radial-gradient(circle, #000 65%, transparent 72%);
+  -webkit-mask-image: radial-gradient(circle, #000 65%, transparent 72%);
+  animation: radarSweepLoop var(--sweep-duration, 8s) linear infinite;
+  transform-origin: 50% 50%;
+}
+
+@keyframes radarSweepLoop {
+  0% {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+/* ==========================================================================
+   4. Avatars Layer & Synchronized Angle Pings
+   ========================================================================== */
+.radar-avatar-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.radar-avatar-slot {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: default;
+  /* Scroll scatter: drifts outward along its own vector (--dx, --dy, --rot) as --p grows from 0 to 1 */
+  transform: translate(-50%, -50%)
+    translate(calc(var(--p, 0) * var(--dx, 0px)), calc(var(--p, 0) * var(--dy, 0px)))
+    rotate(calc(var(--p, 0) * var(--rot, 0deg)));
+  will-change: transform;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: radarAvatarStaggerIn var(--duration-fast, 220ms) var(--ease-spring-soft) backwards;
+}
+
+@keyframes radarAvatarStaggerIn {
+  0% {
+    transform: translate(-50%, -50%) scale(0.2);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+}
+
+/* Synchronized Ping Glow expanding ring */
+.radar-avatar-ping-glow {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  border-radius: 24%;
+  pointer-events: none;
+  border: 1.5px solid rgba(var(--radar-accent-rgb), 0.7);
+  box-shadow: 0 0 16px rgba(var(--radar-accent-rgb), 0.45);
+  opacity: 0;
+  animation: radarPingPulse var(--sweep-duration, 8s) ease-out infinite;
+  animation-delay: var(--ping-delay, 0s);
+  transform-origin: center center;
+}
+
+@keyframes radarPingPulse {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.95;
+    box-shadow: 0 0 12px 2px rgba(var(--radar-accent-rgb), 0.6);
+  }
+  18% {
+    transform: scale(1.48);
+    opacity: 0.35;
+    box-shadow: 0 0 20px 6px rgba(var(--radar-accent-rgb), 0.3);
+  }
+  32% {
+    transform: scale(2.05);
+    opacity: 0;
+    box-shadow: 0 0 24px 8px transparent;
+  }
+  100% {
+    transform: scale(2.05);
+    opacity: 0;
+  }
+}
+
+/* Avatar subtle pop when pinged */
+.radar-avatar-ping-target {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 22%;
+  animation: radarPingPop var(--sweep-duration, 8s) ease-in-out infinite;
+  animation-delay: var(--ping-delay, 0s);
+  transform-origin: center center;
+}
+
+@keyframes radarPingPop {
+  0% {
+    transform: scale(1);
+  }
+  7% {
+    transform: scale(1.13);
+  }
+  16% {
+    transform: scale(0.97);
+  }
+  24% {
+    transform: scale(1.02);
+  }
+  32% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Optional Device Name Pill */
+.radar-avatar-label {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 2px 7px;
+  background: rgba(14, 16, 22, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 9999px;
+  font-size: 0.68rem;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.95);
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: opacity 200ms ease;
+}
+
+[data-theme="light"] .radar-avatar-label {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(0, 0, 0, 0.1);
+  color: #1a1a1a;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+/* Center Content Slot (for Hero Content or Room QR) */
+.radar-center-content {
+  position: relative;
+  z-index: 3;
+  pointer-events: auto;
+}
+
+/* ==========================================================================
+   5. Chat Primitives (Used for Landing Demo and Phase 3 Realistic Timeline)
+   ========================================================================== */
+.chat-primitive-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+}
+
+.chat-bubble-base {
+  position: relative;
+  max-width: 76%;
+  padding: 10px 14px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  border-radius: 18px;
+  word-break: break-word;
+  contain: layout paint;
+  transition: transform var(--duration-fast, 220ms) var(--ease-spring-soft);
+}
+
+/* Sent Bubble (Right aligned, accent colored) */
+.chat-bubble-sent {
+  align-self: flex-end;
+  background: var(--accent-gradient, linear-gradient(135deg, #f59e0b, #ea580c));
+  color: #ffffff;
+  border-bottom-right-radius: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
+
+[data-hero-theme="cosmic"] .chat-bubble-sent {
+  background: linear-gradient(135deg, #a855f7, #7c3aed);
+}
+
+/* Received Bubble (Left aligned, neutral surface) */
+.chat-bubble-received {
+  align-self: flex-start;
+  background: var(--color-surface-hover, #232733);
+  color: var(--color-text-main, #e2e8f0);
+  border-bottom-left-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+[data-theme="light"] .chat-bubble-received {
+  background: #f1f3f7;
+  color: #1e293b;
+  border-color: rgba(0, 0, 0, 0.06);
+}
+
+/* Day Chip */
+.chat-day-chip {
+  align-self: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-text-dim, #94a3b8);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 3px 10px;
+  border-radius: 9999px;
+  margin: 8px 0;
+}
+
+/* Delivery Status Label */
+.chat-status-label {
+  font-size: 0.68rem;
+  color: var(--color-text-muted, #64748b);
+  align-self: flex-end;
+  margin-top: 2px;
+  margin-right: 4px;
+}
+
+/* Typing Dots Animation (Used ONLY in scripted demo) */
+.chat-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  border-bottom-left-radius: 6px;
+  background: var(--color-surface-hover, #232733);
+  width: fit-content;
+}
+
+[data-theme="light"] .chat-typing-dots {
+  background: #f1f3f7;
+}
+
+.chat-typing-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-text-dim, #94a3b8);
+  animation: typingDotBounce 1.3s infinite ease-in-out;
+}
+
+.chat-typing-dot:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.chat-typing-dot:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+@keyframes typingDotBounce {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-5px);
+    opacity: 1;
+  }
+}
+
+/* ==========================================================================
+   6. Reduced Motion Support
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .radar-sweep-blade {
+    display: none !important;
+  }
+  .radar-grid-rings {
+    animation: none !important;
+  }
+  .radar-avatar-slot {
+    transform: translate(-50%, -50%) !important;
+    animation: none !important;
+    transition: none !important;
+  }
+  .radar-avatar-ping-glow {
+    display: none !important;
+  }
+  .radar-avatar-ping-target {
+    animation: none !important;
+  }
+  .chat-typing-dot {
+    animation: none !important;
+    opacity: 0.8 !important;
+  }
+}
+
+/* ==========================================================================
+   7. Works On Platform Row & Hero Content Stagger Entrance
+   ========================================================================== */
+.hero-works-on-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.hero-works-on-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.hero-works-on-list {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.hero-works-on-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.76rem;
+  color: rgba(255, 255, 255, 0.92);
+  font-weight: 500;
+  transition: opacity 150ms ease;
+}
+
+.hero-works-on-item:hover {
+  opacity: 1;
+}
+
+.hero-works-on-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.88;
+}
+
+/* Light theme contrast for Works On row inside hero */
+:root[data-theme="light"] .hero-works-on-label {
+  color: rgba(15, 23, 42, 0.72);
+}
+
+:root[data-theme="light"] .hero-works-on-item {
+  color: rgba(15, 23, 42, 0.9);
+}
+
+:root[data-theme="light"] .hero-works-on-icon {
+  opacity: 0.92;
+}
+
+/* Headline & Buttons Entrance: rise in */
+.hero-headline-rise {
+  animation: heroHeadlineRise var(--duration-medium, 420ms) var(--ease-out) 140ms backwards;
+}
+
+.hero-buttons-rise {
+  animation: heroHeadlineRise var(--duration-medium, 420ms) var(--ease-out) 240ms backwards;
+}
+
+@keyframes heroHeadlineRise {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* Modern CSS view-timeline where supported */
+@supports (animation-timeline: view()) {
+  .hero-showcase-section {
+    view-timeline-name: --hero-view;
+    view-timeline-axis: block;
+  }
+
+  .radar-field-container.scroll-timeline-active {
+    animation: radarViewScatter auto linear both;
+    animation-timeline: --hero-view;
+    animation-range: exit 0% exit 100%;
+  }
+
+  @keyframes radarViewScatter {
+    from {
+      --p: 0;
+    }
+    to {
+      --p: 1;
+    }
+  }
+}
+
