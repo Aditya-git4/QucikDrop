@@ -1,5 +1,6 @@
 import { config } from '../config/config.js';
 import { ErrorCodes } from './messageSchemas.js';
+import { getIpSubnetKey } from '../security/ipUtils.js';
 
 export class RelayLimiter {
   constructor() {
@@ -137,9 +138,10 @@ export class RelayLimiter {
       };
     }
 
-    // 4. Per-IP Daily Bytes Cap (default 5 GiB)
+    // 4. Per-IP Daily Bytes Cap (default 5 GiB, grouped by IPv4 or IPv6 /64 prefix)
     const maxBytesPerIp = config.relayMaxBytesPerIpPerDay || (5 * 1024 * 1024 * 1024);
-    const currentIpBytes = this.ipRelayBytes.get(clientIp) || 0;
+    const ipKey = getIpSubnetKey(clientIp);
+    const currentIpBytes = this.ipRelayBytes.get(ipKey) || 0;
     if (currentIpBytes + chunkLength > maxBytesPerIp) {
       console.log(`[RELAY-LIMIT] limit=ip_bytes_daily max=${maxBytesPerIp} current=${currentIpBytes}`);
       return {
@@ -152,7 +154,7 @@ export class RelayLimiter {
     // All safety checks passed: record usage
     this.activeRelayRooms.add(roomId);
     this.roomRelayBytes.set(roomId, currentRoomBytes + chunkLength);
-    this.ipRelayBytes.set(clientIp, currentIpBytes + chunkLength);
+    this.ipRelayBytes.set(ipKey, currentIpBytes + chunkLength);
     this.relayBytesToday += chunkLength;
 
     return { allowed: true };

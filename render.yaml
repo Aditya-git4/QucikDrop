@@ -13,6 +13,8 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: ALLOWED_ORIGINS
+        value: https://qucikdrop.onrender.com
       - key: ROOM_TTL_MS
         value: 600000
       - key: MAX_ROOM_LIFETIME_MS

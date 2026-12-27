@@ -22,7 +22,8 @@ export const ErrorCodes = {
   INVALID_PIN: 'INVALID_PIN',
   JOIN_DENIED: 'JOIN_DENIED',
   TOO_MANY_ATTEMPTS: 'TOO_MANY_ATTEMPTS',
-  SESSION_MOVED_ON: 'SESSION_MOVED_ON'
+  SESSION_MOVED_ON: 'SESSION_MOVED_ON',
+  REJOIN_LOCKED: 'REJOIN_LOCKED'
 };
 
 /**
@@ -306,11 +307,24 @@ export function validateFileMessage(msg, type) {
   }
 
   if (type === 'file:start') {
-    if (typeof msg.fileName !== 'string' || !msg.fileName || msg.fileName.length > 255) {
-      return 'fileName must be a non-empty string (max 255 chars)';
-    }
-    if (typeof msg.fileSize !== 'number' || !Number.isSafeInteger(msg.fileSize) || msg.fileSize < 0) {
-      return 'fileSize must be a non-negative integer';
+    // If end-to-end encrypted metadata envelope is present (used in relay mode)
+    if (msg.envelope !== undefined) {
+      if (typeof msg.envelope !== 'string' || !msg.envelope || msg.envelope.length > 4096) {
+        return 'envelope must be a non-empty string (max 4096 chars)';
+      }
+      if (msg.fileName !== undefined && (typeof msg.fileName !== 'string' || msg.fileName.length > 255)) {
+        return 'fileName must be a string (max 255 chars)';
+      }
+      if (msg.fileSize !== undefined && (typeof msg.fileSize !== 'number' || !Number.isSafeInteger(msg.fileSize) || msg.fileSize < 0)) {
+        return 'fileSize must be a non-negative integer';
+      }
+    } else {
+      if (typeof msg.fileName !== 'string' || !msg.fileName || msg.fileName.length > 255) {
+        return 'fileName must be a non-empty string (max 255 chars)';
+      }
+      if (typeof msg.fileSize !== 'number' || !Number.isSafeInteger(msg.fileSize) || msg.fileSize < 0) {
+        return 'fileSize must be a non-negative integer';
+      }
     }
     if (msg.mimeType !== undefined && (typeof msg.mimeType !== 'string' || msg.mimeType.length > 128)) {
       return 'mimeType must be a string (max 128 chars)';
@@ -354,6 +368,33 @@ export function validateFileMessage(msg, type) {
   if (type === 'file:ack') {
     if (typeof msg.bytesReceived !== 'number' || !Number.isSafeInteger(msg.bytesReceived) || msg.bytesReceived < 0) {
       return 'bytesReceived must be a non-negative integer';
+    }
+    return null;
+  }
+
+  if (type === 'file:resume') {
+    if (msg.offset !== undefined && (typeof msg.offset !== 'number' || !Number.isSafeInteger(msg.offset) || msg.offset < 0)) {
+      return 'offset must be a non-negative integer';
+    }
+    if (msg.bytesReceived !== undefined && (typeof msg.bytesReceived !== 'number' || !Number.isSafeInteger(msg.bytesReceived) || msg.bytesReceived < 0)) {
+      return 'bytesReceived must be a non-negative integer';
+    }
+    return null;
+  }
+
+  if (type === 'file:resume-ok') {
+    if (msg.offset !== undefined && (typeof msg.offset !== 'number' || !Number.isSafeInteger(msg.offset) || msg.offset < 0)) {
+      return 'offset must be a non-negative integer';
+    }
+    if (msg.bytesReceived !== undefined && (typeof msg.bytesReceived !== 'number' || !Number.isSafeInteger(msg.bytesReceived) || msg.bytesReceived < 0)) {
+      return 'bytesReceived must be a non-negative integer';
+    }
+    return null;
+  }
+
+  if (type === 'file:resume-none') {
+    if (msg.reason !== undefined && (typeof msg.reason !== 'string' || msg.reason.length > 256)) {
+      return 'reason must be a string (max 256 chars)';
     }
     return null;
   }

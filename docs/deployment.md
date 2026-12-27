@@ -32,7 +32,7 @@ Configure these under **Environment Variables** in Render:
 | Variable | Value | Description |
 | :--- | :--- | :--- |
 | `NODE_ENV` | `production` | Enables strict origin validation & optimizations |
-| `ALLOWED_ORIGINS` | `https://your-service-name.onrender.com` | Your Render production HTTPS domain |
+| `ALLOWED_ORIGINS` | `https://qucikdrop.onrender.com` | Production HTTPS origin (comma-separated for custom domains, e.g. `https://qucikdrop.onrender.com,https://quickdrop.yourdomain.com`) |
 | `ROOM_TTL_MS` | `600000` | Room idle TTL (10 minutes) |
 | `MAX_ROOM_LIFETIME_MS` | `3600000` | Hard cap on room duration (1 hour) |
 | `PORT` | *(Provided by Render automatically)* | Port assigned by the hosting environment |

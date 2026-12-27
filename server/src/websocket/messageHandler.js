@@ -1,6 +1,7 @@
 import { config } from '../config/config.js';
 import { getIceServers, getIceServersAsync } from '../config/iceServers.js';
 import { defaultRateLimiter } from '../security/rateLimiter.js';
+import { getIpSubnetKey } from '../security/ipUtils.js';
 import { defaultRelayLimiter } from './relayLimiter.js';
 import {
   ErrorCodes,
@@ -220,6 +221,7 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
   let curRoomId = initialBinding?.roomId || 'none';
   let curPeerId = initialBinding?.peerId;
   let curRole = curRoomId !== 'none' ? roomManager.getRoom(curRoomId)?.members.get(curPeerId)?.role || 'unknown' : 'unbound';
+  const ipSubnetKey = getIpSubnetKey(clientIp);
 
   const { error, data } = parseAndValidateRawMessage(rawData, isBinary);
   if (error) {
@@ -236,6 +238,11 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
   }
 
   const { type } = data;
+
+  // Watchdog activity: count ping, room:create, room:join, room:rejoin as unauth activity
+  if (type === 'ping' || type === 'room:create' || type === 'room:join' || type === 'room:rejoin') {
+    ws._refreshUnauthTimer?.();
+  }
 
   // Handle application-level ping
   if (type === 'ping') {
@@ -327,7 +334,7 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
 
   // 1. CREATE ROOM
   if (type === 'room:create' || (type === 'room' && !data.roomId)) {
-    if (!defaultRateLimiter.isAllowed(clientIp, 'room_create', config.rateLimitMaxRoomCreates, config.rateLimitWindowMs)) {
+    if (!defaultRateLimiter.isAllowed(ipSubnetKey, 'room_create', config.rateLimitMaxRoomCreates, config.rateLimitWindowMs)) {
       logServerMessage({
         roomId: 'none',
         role: 'unbound',
@@ -402,7 +409,7 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
 
   // 2. JOIN ROOM
   if (type === 'room:join' || (type === 'room' && data.roomId)) {
-    if (!defaultRateLimiter.isAllowed(clientIp, 'room_join', config.rateLimitMaxJoins, config.rateLimitWindowMs) ||
+    if (!defaultRateLimiter.isAllowed(ipSubnetKey, 'room_join', config.rateLimitMaxJoins, config.rateLimitWindowMs) ||
         (data.roomId && !defaultRateLimiter.isAllowed(data.roomId, 'room_join_requests', 20, 60000))) {
       logServerMessage({
         roomId: data.roomId || 'none',
@@ -416,7 +423,7 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
       return sendError(ws, ErrorCodes.RATE_LIMITED, 'Room join rate limit exceeded. Please wait a moment.');
     }
 
-    if (data.pin && !defaultRateLimiter.isAllowed(clientIp, 'room_pin_attempts', 10, 60000)) {
+    if (data.pin && !defaultRateLimiter.isAllowed(ipSubnetKey, 'room_pin_attempts', 10, 60000)) {
       logServerMessage({
         roomId: data.roomId || 'none',
         role: 'unbound',
@@ -504,6 +511,7 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
         reason: 'joined_room_successfully'
       });
 
+      ws.isEnteringPin = false;
       sendJson(ws, {
         type: 'room:joined',
         version: 1,
@@ -536,6 +544,10 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
         reason: `${err.code || 'JOIN_FAILED'}: ${err.message}`
       });
       const code = err.code || ErrorCodes.INTERNAL_ERROR;
+      if (code === 'PIN_REQUIRED' || code === 'INVALID_PIN') {
+        ws.isEnteringPin = true;
+        ws._refreshUnauthTimer?.();
+      }
       sendJson(ws, {
         type: 'room:error',
         version: 1,
@@ -665,7 +677,7 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
 
   // 2b. REJOIN ROOM
   if (type === 'room:rejoin') {
-    if (!defaultRateLimiter.isAllowed(clientIp, 'room_join', config.rateLimitMaxJoins, config.rateLimitWindowMs)) {
+    if (!defaultRateLimiter.isAllowed(ipSubnetKey, 'room_join', config.rateLimitMaxJoins, config.rateLimitWindowMs)) {
       logServerMessage({
         roomId: data.roomId || 'none',
         role: 'unbound',
@@ -732,7 +744,7 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
           deviceName: member.deviceName
         });
       }
-    } catch {
+    } catch (err) {
       logServerMessage({
         roomId: data.roomId || 'none',
         role: 'unbound',
@@ -740,9 +752,18 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
         isBinary: false,
         size: msgSize,
         outcome: 'rejected',
-        reason: 'invalid_rejoin_attempt'
+        reason: `${err?.code || 'INVALID_REJOIN'}: ${err?.message || 'invalid_rejoin_attempt'}`
       });
-      sendError(ws, ErrorCodes.INVALID_REJOIN, 'Failed to rejoin room');
+      const code = err?.code || ErrorCodes.INVALID_REJOIN;
+      const message = err?.message || 'Failed to rejoin room';
+      sendJson(ws, {
+        type: 'room:error',
+        version: 1,
+        code,
+        message,
+        ...(err?.retryAfter !== undefined ? { retryAfter: err.retryAfter } : {}),
+        ...(err?.attemptsRemaining !== undefined ? { attemptsRemaining: err.attemptsRemaining } : {})
+      });
     }
     return;
   }
@@ -961,13 +982,23 @@ export async function handleIncomingMessage(roomManager, ws, rawData, isBinary, 
     return;
   }
 
-  // 4b. FILE TRANSFER PROTOCOL RELAY (file:start, file:ready, file:complete, file:cancel, file:ack)
-  if (type === 'file:start' || type === 'file:ready' || type === 'file:complete' || type === 'file:cancel' || type === 'file:ack') {
+  // 4b. FILE TRANSFER PROTOCOL RELAY (file:start, file:ready, file:complete, file:cancel, file:ack, file:resume, file:resume-ok, file:resume-none)
+  if (
+    type === 'file:start' ||
+    type === 'file:ready' ||
+    type === 'file:complete' ||
+    type === 'file:cancel' ||
+    type === 'file:ack' ||
+    type === 'file:resume' ||
+    type === 'file:resume-ok' ||
+    type === 'file:resume-none'
+  ) {
     const isAck = type === 'file:ack';
     const rateLimitAction = isAck ? 'file_ack' : 'file_signaling';
-    const rateLimitMax = isAck ? 10000 : (config.rateLimitMaxFileMessages || 120);
+    const rateLimitMax = isAck ? 10000 : (config.rateLimitMaxFileMessages || 600);
+    const socketKey = ws.socketId || ws._socketId || `sock_${peerId}`;
 
-    if (!defaultRateLimiter.isAllowed(peerId, rateLimitAction, rateLimitMax, config.rateLimitWindowMs)) {
+    if (!defaultRateLimiter.isAllowed(socketKey, rateLimitAction, rateLimitMax, config.rateLimitWindowMs)) {
       logServerMessage({
         roomId,
         role: senderRole,

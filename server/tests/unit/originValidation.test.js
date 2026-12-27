@@ -10,23 +10,31 @@ describe('originValidation', () => {
     assert.equal(isOriginAllowed('http://localhost:5173', true, allowedList), true);
   });
 
-  it('allows same-origin matches using Host header in production', () => {
+  it('allows same-origin matches in production and rejects spoofed Host + Origin', () => {
+    const prodOrigins = ['https://qucikdrop.onrender.com'];
+
+    // Own origin accepted in prod
     assert.equal(
-      isOriginAllowed('https://quickdrop.onrender.com', true, [], 'quickdrop.onrender.com'),
-      true
-    );
-    assert.equal(
-      isOriginAllowed('https://quickdrop.onrender.com', true, ['http://localhost:5173', 'http://localhost:5000'], 'quickdrop.onrender.com'),
+      isOriginAllowed('https://qucikdrop.onrender.com', true, prodOrigins, 'qucikdrop.onrender.com'),
       true,
-      'Must allow deployed domain when only default localhost origins are in config'
+      'Own origin must be accepted in production'
+    );
+
+    // Spoofed Host header + matching Origin rejected in prod
+    assert.equal(
+      isOriginAllowed('https://evil.com', true, prodOrigins, 'evil.com'),
+      false,
+      'Spoofed Host + Origin must be rejected in production'
     );
     assert.equal(
-      isOriginAllowed('https://malicious.com', true, [], 'quickdrop.onrender.com'),
-      false
+      isOriginAllowed('https://evil.com', true, ['http://localhost:5173', 'http://localhost:5000'], 'evil.com'),
+      false,
+      'Spoofed Host + Origin must be rejected even with default local origins'
     );
     assert.equal(
-      isOriginAllowed('https://malicious.com', true, ['http://localhost:5173'], 'quickdrop.onrender.com'),
-      false
+      isOriginAllowed('https://malicious.com', true, prodOrigins, 'qucikdrop.onrender.com'),
+      false,
+      'Malicious origin with legitimate Host header must be rejected'
     );
   });
 
@@ -34,11 +42,14 @@ describe('originValidation', () => {
     assert.equal(isOriginAllowed('https://malicious-site.com', true, allowedList), false);
     assert.equal(isOriginAllowed('http://localhost:3000', true, allowedList), false);
     assert.equal(isOriginAllowed(undefined, true, allowedList), false);
+    // LAN origin rejected in prod
+    assert.equal(isOriginAllowed('http://192.168.1.100:5173', true, allowedList), false);
   });
 
-  it('allows local LAN origins and missing origins during development', () => {
+  it('allows local LAN origins and missing origins only during development', () => {
     assert.equal(isOriginAllowed('http://192.168.1.100:5173', false, allowedList), true);
     assert.equal(isOriginAllowed('http://10.0.0.5:5000', false, allowedList), true);
+    assert.equal(isOriginAllowed('http://172.20.0.1:5173', false, allowedList), true);
     assert.equal(isOriginAllowed(undefined, false, allowedList), true);
   });
 });

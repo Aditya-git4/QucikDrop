@@ -257,8 +257,14 @@ export class SignalingClient {
 
         debugLogger.logStateChange('WS', 'CLOSED', { code: event.code, reason: event.reason || 'none' }, null, this);
         if (!this.isEnding && !this.explicitClose) {
-          this.emit('disconnected', { code: event.code, reason: event.reason });
-          if (this.reconnectAttempts < this.maxReconnectAttempts) {
+          const isIdleTimeout = event.code === 1008;
+          if (isIdleTimeout) {
+            this.emit('idleTimeout', { code: event.code, reason: event.reason });
+          }
+          this.emit('disconnected', { code: event.code, reason: event.reason, isIdleTimeout });
+          // If closed due to idle timeout (code 1008), do not immediately start a reconnection loop.
+          // Reconnect lazily on demand when the user initiates room creation or join.
+          if (!isIdleTimeout && this.reconnectAttempts < this.maxReconnectAttempts) {
             this.scheduleReconnect();
           }
         }

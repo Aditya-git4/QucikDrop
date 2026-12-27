@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { getClientIp, normalizeIp, maskIp } from '../../src/security/ipUtils.js';
+import { getClientIp, normalizeIp, maskIp, getIpSubnetKey } from '../../src/security/ipUtils.js';
 
 describe('Client IP Extraction Behind Render Proxy', () => {
   it('extracts the last entry from X-Forwarded-For (the entry appended by the trusted proxy), preventing client spoofing', () => {
@@ -61,6 +61,23 @@ describe('Client IP Extraction Behind Render Proxy', () => {
     assert.equal(maskIp('192.168.0.1'), '192.168.0.xxx');
     assert.equal(maskIp('::ffff:10.0.0.8'), '10.0.0.xxx');
     assert.equal(maskIp('2001:db8:85a3::8a2e:370:7334'), '2001:db8:85a3::8a2e:370:xxxx');
+  });
+
+  it('computes IPv6 rate-limit and connection keys by /64 prefix', () => {
+    // Two different IPs within the same /64 subnet
+    const ip1 = '2001:db8:abcd:0012:0000:0000:0000:0001';
+    const ip2 = '2001:db8:abcd:0012:ffff:ffff:ffff:ffff';
+    assert.equal(getIpSubnetKey(ip1), '2001:0db8:abcd:0012::/64');
+    assert.equal(getIpSubnetKey(ip2), '2001:0db8:abcd:0012::/64');
+    assert.equal(getIpSubnetKey(ip1), getIpSubnetKey(ip2), 'Different addresses in same /64 must share the same key');
+
+    // Compressed IPv6 notation
+    assert.equal(getIpSubnetKey('2001:db8::1'), '2001:0db8:0000:0000::/64');
+    assert.equal(getIpSubnetKey('2001:db8::2'), '2001:0db8:0000:0000::/64');
+
+    // IPv4 addresses preserve distinct identity
+    assert.equal(getIpSubnetKey('203.0.113.195'), '203.0.113.195');
+    assert.equal(getIpSubnetKey('198.51.100.42'), '198.51.100.42');
   });
 
   it('formats sample log line with masked IP without leaking full IP', () => {

@@ -880,17 +880,32 @@ export class RoomManager {
       throw err;
     }
 
+    if (member.rejoinLockedUntil && Date.now() < member.rejoinLockedUntil) {
+      const remainingSec = Math.ceil((member.rejoinLockedUntil - Date.now()) / 1000);
+      const err = new Error(`Peer slot locked for ${remainingSec}s due to too many failed rejoin attempts`);
+      err.code = 'REJOIN_LOCKED';
+      err.retryAfter = remainingSec;
+      throw err;
+    }
+
     const isValidSecret = verifyToken(peerSecret, member.hashedPeerSecret);
     if (!isValidSecret) {
-      room.failedRejoinAttempts = (room.failedRejoinAttempts || 0) + 1;
-      if (room.failedRejoinAttempts >= 3) {
-        this.destroyRoom(room, 'closed', 'too_many_attempts');
+      member.failedRejoinAttempts = (member.failedRejoinAttempts || 0) + 1;
+      if (member.failedRejoinAttempts >= 3) {
+        member.rejoinLockedUntil = Date.now() + 60000; // 60 s lockout for this peer slot
+        member.failedRejoinAttempts = 0;
+        const err = new Error('Too many failed rejoin attempts. Peer slot locked for 60 seconds.');
+        err.code = 'REJOIN_LOCKED';
+        err.retryAfter = 60;
+        throw err;
       }
       const err = new Error('Invalid rejoin: token verification failed');
       err.code = 'INVALID_REJOIN';
+      err.attemptsRemaining = 3 - member.failedRejoinAttempts;
       throw err;
     }
-    room.failedRejoinAttempts = 0;
+    member.failedRejoinAttempts = 0;
+    member.rejoinLockedUntil = null;
 
     // Cancel grace timer
     if (member.graceTimer) {

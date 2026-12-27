@@ -52,6 +52,46 @@ export function normalizeIp(ip) {
 }
 
 /**
+ * Compute rate-limit and connection-accounting subnet key for an IP address.
+ * For IPv4: returns normalized IPv4 string (e.g. '203.0.113.195').
+ * For IPv6: normalizes and truncates to the standard /64 subscriber network prefix
+ * (first 64 bits = 4 16-bit hex segments), formatted as 'xxxx:xxxx:xxxx:xxxx::/64'.
+ * This prevents IPv6 rate-limit and connection-quota evasion via address cycling.
+ *
+ * @param {string | undefined | null} ip
+ * @returns {string}
+ */
+export function getIpSubnetKey(ip) {
+  const norm = normalizeIp(ip);
+  if (net.isIP(norm) === 6) {
+    let segments = [];
+    if (norm.includes('::')) {
+      const [left, right] = norm.split('::');
+      const leftParts = left ? left.split(':') : [];
+      const rightParts = right ? right.split(':') : [];
+      const missing = 8 - (leftParts.length + rightParts.length);
+      const middle = Array(missing > 0 ? missing : 0).fill('0');
+      segments = [...leftParts, ...middle, ...rightParts];
+    } else {
+      segments = norm.split(':');
+    }
+
+    while (segments.length < 8) {
+      segments.push('0');
+    }
+
+    const prefix = segments
+      .slice(0, 4)
+      .map((s) => s.padStart(4, '0').toLowerCase())
+      .join(':');
+
+    return `${prefix}::/64`;
+  }
+
+  return norm;
+}
+
+/**
  * Extract client IP trusting exactly ONE proxy hop.
  *
  * @param {import('http').IncomingMessage} req

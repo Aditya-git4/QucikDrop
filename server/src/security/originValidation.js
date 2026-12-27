@@ -25,25 +25,6 @@ function isLocalOrPrivateNetwork(host) {
 }
 
 /**
- * Check if the allowedOrigins list only consists of default localhost/loopback development origins.
- * When true, deployed production environments (Render, Fly, Railway, VPS) allow legitimate same-origin
- * requests from the host where the service is deployed.
- * @param {string[]} origins
- * @returns {boolean}
- */
-function isOnlyDefaultLocalOrigins(origins) {
-  if (!origins || origins.length === 0) return true;
-  return origins.every((o) => {
-    try {
-      const url = new URL(o);
-      return url.hostname === 'localhost' || url.hostname === '127.0.0.1';
-    } catch {
-      return false;
-    }
-  });
-}
-
-/**
  * Validate an HTTP/WebSocket Origin header.
  * @param {string | undefined} origin
  * @param {boolean} isProduction
@@ -72,27 +53,16 @@ export function isOriginAllowed(
   if (requestHost && typeof requestHost === 'string') {
     const cleanHost = requestHost.trim();
     if (/^[a-zA-Z0-9.-]+(:\d+)?$/.test(cleanHost)) {
-      const hasCustomOrigins = allowedOrigins && allowedOrigins.length > 0 && !isOnlyDefaultLocalOrigins(allowedOrigins);
-
-      if (hasCustomOrigins) {
-        // If the operator explicitly configured custom allowed origins (e.g. ['https://quickdrop.example.com']),
-        // requestHost must match an allowed origin host.
-        const isHostAllowed = allowedOrigins.some((ao) => {
-          try {
-            return new URL(ao).host === cleanHost;
-          } catch {
-            return false;
-          }
-        });
-        if (isHostAllowed && (origin === `https://${cleanHost}` || origin === `http://${cleanHost}`)) {
-          return true;
+      // Must match an allowed origin host configured in allowedOrigins
+      const isHostAllowed = allowedOrigins && allowedOrigins.length > 0 && allowedOrigins.some((ao) => {
+        try {
+          return new URL(ao).host === cleanHost;
+        } catch {
+          return false;
         }
-      } else {
-        // When running with default origins (or empty list), legitimate same-origin requests
-        // from the deployed domain (e.g. quickdrop.onrender.com) are always permitted.
-        if (origin === `https://${cleanHost}` || origin === `http://${cleanHost}`) {
-          return true;
-        }
+      });
+      if (isHostAllowed && (origin === `https://${cleanHost}` || origin === `http://${cleanHost}`)) {
+        return true;
       }
     }
   }

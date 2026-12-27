@@ -1,16 +1,46 @@
 import dotenv from 'dotenv';
 dotenv.config();
 
+export function isOnlyDefaultLocalOrigins(origins) {
+  if (!origins || origins.length === 0) return true;
+  return origins.every((o) => {
+    try {
+      const url = new URL(o);
+      return url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+    } catch {
+      return false;
+    }
+  });
+}
+
 function parseAllowedOrigins(originsString) {
-  if (!originsString) {
-    return [
-      'http://localhost:5173',
-      'http://localhost:5000',
-      'http://127.0.0.1:5173',
-      'http://127.0.0.1:5000'
-    ];
+  if (originsString && typeof originsString === 'string') {
+    const list = originsString.split(',').map(s => s.trim()).filter(Boolean);
+    if (list.length > 0) return list;
   }
-  return originsString.split(',').map(s => s.trim()).filter(Boolean);
+
+  // If ALLOWED_ORIGINS is unset, check platform hosting environment variables
+  const platformUrl = process.env.RENDER_EXTERNAL_URL ||
+    process.env.PUBLIC_URL ||
+    process.env.APP_URL ||
+    (process.env.RENDER_EXTERNAL_HOSTNAME ? `https://${process.env.RENDER_EXTERNAL_HOSTNAME}` : null);
+
+  if (platformUrl) {
+    try {
+      const u = new URL(platformUrl);
+      return [`${u.protocol}//${u.host}`];
+    } catch {
+      // ignore invalid URL format and fall back
+    }
+  }
+
+  // Development defaults
+  return [
+    'http://localhost:5173',
+    'http://localhost:5000',
+    'http://127.0.0.1:5173',
+    'http://127.0.0.1:5000'
+  ];
 }
 
 export const config = {
@@ -43,7 +73,7 @@ export const config = {
   rateLimitMaxJoins: parseInt(process.env.RATE_LIMIT_MAX_JOINS || '15', 10),
   rateLimitMaxMessages: parseInt(process.env.RATE_LIMIT_MAX_MESSAGES || '60', 10),
   rateLimitMaxRtc: parseInt(process.env.RATE_LIMIT_MAX_RTC || '120', 10),
-  rateLimitMaxFileMessages: parseInt(process.env.RATE_LIMIT_MAX_FILE_MESSAGES || '120', 10),
+  rateLimitMaxFileMessages: parseInt(process.env.RATE_LIMIT_MAX_FILE_MESSAGES || '600', 10),
 
   // Security controls
   requireJoinApproval: process.env.REQUIRE_JOIN_APPROVAL === 'true',

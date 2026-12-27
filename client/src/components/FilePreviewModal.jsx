@@ -245,12 +245,50 @@ export function FilePreviewModal({ isOpen, onClose, file }) {
         )}
 
         {isPdf && (
-          <div style={{ width: '92vw', height: 'calc(100vh - 170px)', maxWidth: '960px', background: '#222', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 20px 60px rgba(0,0,0,0.6)' }}>
-            <iframe
-              src={file.downloadUrl}
-              title={file.fileName}
-              style={{ width: '100%', height: '100%', border: 'none', background: '#fff' }}
-            />
+          <div
+            style={{
+              background: 'rgba(24, 26, 36, 0.95)',
+              padding: '36px 28px',
+              borderRadius: '16px',
+              border: '1px solid rgba(255,255,255,0.15)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '16px',
+              width: 'min(380px, 90vw)',
+              boxShadow: '0 20px 60px rgba(0,0,0,0.6)',
+              textAlign: 'center'
+            }}
+          >
+            <div
+              style={{
+                width: '64px',
+                height: '64px',
+                borderRadius: '50%',
+                background: 'linear-gradient(135deg, #ef4444, #dc2626)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: '#fff',
+                boxShadow: '0 8px 24px rgba(239, 68, 68, 0.35)'
+              }}
+            >
+              <FileText size={32} />
+            </div>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: '1rem', color: '#fff', wordBreak: 'break-all' }}>{file.fileName}</div>
+              {file.fileSize && <div style={{ fontSize: '0.8rem', color: 'rgba(255,255,255,0.65)', marginTop: '4px' }}>{formatBytes(file.fileSize)}</div>}
+            </div>
+            <a
+              href={file.downloadUrl}
+              download={file.fileName}
+              rel="noopener"
+              className="btn btn-primary"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '10px 20px', borderRadius: '12px', marginTop: '8px', textDecoration: 'none' }}
+            >
+              <Download size={16} />
+              <span>Save PDF to device</span>
+            </a>
           </div>
         )}
 

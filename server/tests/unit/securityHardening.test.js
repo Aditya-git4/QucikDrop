@@ -167,9 +167,9 @@ describe('Security and Reliability Hardening', () => {
     );
   });
 
-  it('destroys room after 3 consecutive failed rejoin attempts (brute force defense)', async () => {
+  it('locks peer slot for 60 s after 3 failed rejoin attempts but keeps room alive', async () => {
     const manager = new RoomManager();
-    const { roomId, rawJoinToken, ownerPeerSecret } = await manager.createRoom(mockWs, 'Host', { autoApprove: true });
+    const { roomId, rawJoinToken } = await manager.createRoom(mockWs, 'Host', { autoApprove: true });
     const { joinerPeerId } = await manager.joinRoom(roomId, rawJoinToken, mockWs2, 'Guest');
 
     // Simulate joiner disconnect (enters grace period)
@@ -180,22 +180,60 @@ describe('Security and Reliability Hardening', () => {
       () => manager.rejoinRoom(roomId, joinerPeerId, 'bad-secret-1', mockWs2, 'Guest'),
       (err) => err.code === 'INVALID_REJOIN'
     );
-    assert.ok(manager.getRoom(roomId), 'Room should still exist after 1 failed attempt');
+    assert.ok(manager.getRoom(roomId), 'Room must still exist after 1 failed attempt');
 
     // Attempt 2 with invalid secret
     assert.throws(
       () => manager.rejoinRoom(roomId, joinerPeerId, 'bad-secret-2', mockWs2, 'Guest'),
       (err) => err.code === 'INVALID_REJOIN'
     );
-    assert.ok(manager.getRoom(roomId), 'Room should still exist after 2 failed attempts');
+    assert.ok(manager.getRoom(roomId), 'Room must still exist after 2 failed attempts');
 
-    // Attempt 3 with invalid secret -> triggers room destruction
+    // Attempt 3 with invalid secret -> triggers slot lockout, room stays alive!
     assert.throws(
       () => manager.rejoinRoom(roomId, joinerPeerId, 'bad-secret-3', mockWs2, 'Guest'),
-      (err) => err.code === 'INVALID_REJOIN'
+      (err) => err.code === 'REJOIN_LOCKED' && err.retryAfter === 60
     );
 
-    assert.equal(manager.getRoom(roomId), undefined, 'Room must be destroyed after 3 failed rejoin attempts');
+    // Room must NOT be destroyed!
+    const room = manager.getRoom(roomId);
+    assert.ok(room, 'Room must remain alive after 3 failed rejoin attempts');
+    assert.equal(room.status, 'connected');
+
+    // Attempt 4 while locked -> REJOIN_LOCKED
+    assert.throws(
+      () => manager.rejoinRoom(roomId, joinerPeerId, 'any-secret', mockWs2, 'Guest'),
+      (err) => err.code === 'REJOIN_LOCKED'
+    );
+
+    manager.dispose();
+  });
+
+  it('client holding only roomId cannot kill session or lock legitimate peer slot', async () => {
+    const manager = new RoomManager();
+    const { roomId, rawJoinToken } = await manager.createRoom(mockWs, 'Host', { autoApprove: true });
+    const { joinerPeerId, joinerPeerSecret } = await manager.joinRoom(roomId, rawJoinToken, mockWs2, 'Guest');
+
+    // Simulate joiner disconnect
+    manager.handleSocketDisconnect(mockWs2);
+
+    // Attacker with only roomId sends 5 bogus rejoins with fake peerId
+    for (let i = 0; i < 5; i++) {
+      assert.throws(
+        () => manager.rejoinRoom(roomId, 'attacker-fake-peer-id', 'guess', mockWs2, 'Attacker'),
+        (err) => err.code === 'SESSION_MOVED_ON'
+      );
+    }
+
+    // Room must still be alive
+    const room = manager.getRoom(roomId);
+    assert.ok(room, 'Room must not be killed by attacker with only roomId');
+
+    // Legitimate joiner peer slot must NOT be locked out
+    const rejoinResult = manager.rejoinRoom(roomId, joinerPeerId, joinerPeerSecret, mockWs2, 'Guest');
+    assert.equal(rejoinResult.peerId, joinerPeerId);
+    assert.equal(rejoinResult.room.status, 'connected');
+
     manager.dispose();
   });
 
@@ -229,32 +267,35 @@ describe('Security and Reliability Hardening', () => {
     assert.equal(sanitizeFileName('...'), 'downloaded_file.bin');
   });
 
-  it('neutralizes dangerous MIME types and executable extensions to prevent DOM-based XSS via Blob URLs (CLIENT-SIDE.md)', () => {
-    // HTML is neutralized to application/octet-stream
-    assert.equal(getSafeBlobMimeType('text/html', 'index.html'), 'application/octet-stream');
-    assert.equal(getSafeBlobMimeType('text/html', 'report.pdf'), 'application/octet-stream');
-    assert.equal(getSafeBlobMimeType('application/xhtml+xml', 'page.xhtml'), 'application/octet-stream');
+  it('enforces strict allowlist in getSafeBlobMimeType (text/xml, application/xml, image/svg+xml;charset=utf-8, upper-case, double extensions)', () => {
+    // Disallowed types coerced to application/octet-stream
+    assert.equal(getSafeBlobMimeType('text/xml', 'data.xml'), 'application/octet-stream');
+    assert.equal(getSafeBlobMimeType('application/xml', 'feed.xml'), 'application/octet-stream');
+    assert.equal(getSafeBlobMimeType('image/svg+xml;charset=utf-8', 'vector.svg'), 'application/octet-stream');
+    assert.equal(getSafeBlobMimeType('text/html', 'page.html'), 'application/octet-stream');
+    assert.equal(getSafeBlobMimeType('application/javascript', 'code.js'), 'application/octet-stream');
+    assert.equal(getSafeBlobMimeType('text/plain', 'notes.txt'), 'application/octet-stream');
 
-    // SVG with active script capability is neutralized to application/octet-stream
-    assert.equal(getSafeBlobMimeType('image/svg+xml', 'diagram.svg'), 'application/octet-stream');
+    // Upper-case variants allowed and normalized
+    assert.equal(getSafeBlobMimeType('IMAGE/PNG', 'photo.png'), 'image/png');
+    assert.equal(getSafeBlobMimeType('image/JPEG; charset=binary', 'pic.jpg'), 'image/jpeg');
+    assert.equal(getSafeBlobMimeType('APPLICATION/PDF', 'doc.pdf'), 'application/pdf');
 
-    // JavaScript and scripts are neutralized
-    assert.equal(getSafeBlobMimeType('application/javascript', 'exploit.js'), 'application/octet-stream');
-    assert.equal(getSafeBlobMimeType('text/javascript', 'script.js'), 'application/octet-stream');
+    // Double extension attacks coerced to application/octet-stream
+    assert.equal(getSafeBlobMimeType('image/png', 'exploit.html.png'), 'application/octet-stream');
+    assert.equal(getSafeBlobMimeType('image/jpeg', 'payload.svg.jpg'), 'application/octet-stream');
+    assert.equal(getSafeBlobMimeType('image/png', 'malware.exe.png'), 'application/octet-stream');
+    assert.equal(getSafeBlobMimeType('image/png', 'trojan.js.png'), 'application/octet-stream');
 
-    // Executable extensions without MIME are neutralized
-    assert.equal(getSafeBlobMimeType('application/octet-stream', 'malware.exe'), 'application/octet-stream');
-    assert.equal(getSafeBlobMimeType('', 'script.sh'), 'application/octet-stream');
-    assert.equal(getSafeBlobMimeType(null, 'test.bat'), 'application/octet-stream');
-
-    // Safe media types are preserved for in-app preview/playback
-    assert.equal(getSafeBlobMimeType('image/png', 'photo.png'), 'image/png');
-    assert.equal(getSafeBlobMimeType('image/jpeg', 'picture.jpg'), 'image/jpeg');
-    assert.equal(getSafeBlobMimeType('image/webp', 'art.webp'), 'image/webp');
+    // Safe allowlisted media preserved
+    assert.equal(getSafeBlobMimeType('image/png', 'valid.png'), 'image/png');
+    assert.equal(getSafeBlobMimeType('image/jpeg', 'valid.jpg'), 'image/jpeg');
+    assert.equal(getSafeBlobMimeType('image/gif', 'valid.gif'), 'image/gif');
+    assert.equal(getSafeBlobMimeType('image/webp', 'valid.webp'), 'image/webp');
+    assert.equal(getSafeBlobMimeType('image/avif', 'valid.avif'), 'image/avif');
     assert.equal(getSafeBlobMimeType('audio/mpeg', 'song.mp3'), 'audio/mpeg');
     assert.equal(getSafeBlobMimeType('video/mp4', 'clip.mp4'), 'video/mp4');
     assert.equal(getSafeBlobMimeType('application/pdf', 'document.pdf'), 'application/pdf');
-    assert.equal(getSafeBlobMimeType('text/plain', 'notes.txt'), 'text/plain');
   });
 
   it('validates client IP syntax and rejects garbage strings to prevent RateLimiter key bloat (RESOURCE-EXHAUSTION-AND-AVAILABILITY.md)', () => {

@@ -3,11 +3,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import express from 'express';
-import { config } from './config/config.js';
+import { config, isOnlyDefaultLocalOrigins } from './config/config.js';
 import { RoomManager } from './rooms/roomManager.js';
 import { createSignalingServer } from './websocket/signalingServer.js';
 import { getRelayBytesToday } from './websocket/relayLimiter.js';
 import { getTurnHealthStatus } from './config/iceServers.js';
+
+if (config.isProduction && isOnlyDefaultLocalOrigins(config.allowedOrigins)) {
+  console.warn(
+    '[SECURITY WARNING] NODE_ENV is set to production but ALLOWED_ORIGINS contains only localhost values. Cross-origin requests will be rejected. Set ALLOWED_ORIGINS (e.g. https://qucikdrop.onrender.com).'
+  );
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,13 +30,21 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=()');
+
+  const reqHost = req.headers.host ? req.headers.host.trim() : '';
+  const hasValidHost = reqHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(reqHost);
+  const proto = req.secure || req.headers['x-forwarded-proto'] === 'https' ? 'wss' : 'ws';
+  const connectSrc = config.isProduction && hasValidHost
+    ? `'self' blob: ${proto}://${reqHost}`
+    : `'self' blob:${hasValidHost ? ` wss://${reqHost} ws://${reqHost}` : ''} wss: ws: https:`;
+
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' wss: ws: https:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';"
+    `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src ${connectSrc}; font-src 'self' data:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';`
   );
   if (config.isProduction) {
-    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   }
   next();
 });
