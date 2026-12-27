@@ -1,0 +1,247 @@
+/* ============================================================================
+   QuickDrop Connected Room — Modern Workspace Redesign
+   Inspired by Linear, Telegram Web & AirDrop.
+   Flat precision surfaces, live device avatars, animated bridge, crisp hierarchy.
+   ============================================================================ */
+
+/* Room shell header — sleeker, calmer single row */
+.room-app-shell .room-shell-header {
+  background: var(--color-bg-surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 8px 12px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+
+/* Sidebar — cleaner spacing & subtle modern cards */
+.room-sidebar {
+  gap: 12px;
+}
+
+.room-sidebar .sidebar-card {
+  background: var(--color-bg-surface-1);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: none;
+}
+
+.room-sidebar .sidebar-section-title {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+/* Device pair with live DeviceAvatars */
+.room-sidebar .session-device-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.room-sidebar .device-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: var(--color-bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 160ms ease;
+}
+
+.room-sidebar .device-chip:hover {
+  border-color: var(--border-medium);
+}
+
+.room-sidebar .device-chip-avatar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.room-sidebar .device-chip-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.room-sidebar .device-chip-role {
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.room-sidebar .device-chip-name {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Live animated bridge between Host and Guest */
+.room-sidebar .session-bridge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 20px;
+  position: relative;
+}
+
+.room-sidebar .connection-line-direct {
+  background: linear-gradient(90deg, transparent, var(--color-status-direct), transparent);
+}
+
+.room-sidebar .connection-line-turn {
+  background: linear-gradient(90deg, transparent, var(--color-status-turn), transparent);
+}
+
+.room-sidebar .connection-line-relay {
+  background: linear-gradient(90deg, transparent, var(--color-brand), transparent);
+}
+
+/* Connection quality box */
+.room-sidebar .connection-quality-box {
+  background: var(--color-bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+/* Cleaner inline 3-column metrics */
+.room-sidebar .totals-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.room-sidebar .total-metric {
+  background: var(--color-bg-base);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  padding: 10px 6px;
+  text-align: center;
+}
+
+.room-sidebar .metric-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.room-sidebar .metric-label {
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+/* Main chat panel — crisp modern canvas with subtle dot texture */
+.room-main-column {
+  border-radius: 16px;
+  border: 1px solid var(--border-subtle);
+  background: var(--color-bg-surface-1);
+}
+
+.room-nav-tabs {
+  padding: 10px 14px;
+  gap: 6px;
+  background: var(--color-bg-surface-1);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.room-nav-tab {
+  border-radius: 10px;
+  padding: 6px 12px;
+  font-weight: 600;
+  font-size: 0.82rem;
+}
+
+.room-nav-tab.active {
+  background: color-mix(in srgb, var(--color-brand) 12%, var(--color-bg-surface-2));
+  border-color: color-mix(in srgb, var(--color-brand) 28%, transparent);
+  color: var(--color-text-primary);
+}
+
+.timeline-scroll-area {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--color-text-primary) 5%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 22px 22px;
+}
+
+/* Modern elevated file transfer cards */
+.transfer-bubble-card {
+  border-radius: 16px;
+  border: 1px solid var(--border-subtle);
+  background: var(--color-bg-surface-2);
+  padding: 12px 14px;
+  transition: border-color 160ms ease, transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.transfer-bubble-card:hover {
+  border-color: var(--border-medium);
+}
+
+/* Floating pill composer */
+.room-composer-wrapper {
+  padding: 8px 12px 12px;
+  background: var(--color-bg-surface-1);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.room-composer-bar {
+  border-radius: 22px;
+  border: 1px solid var(--border-medium);
+  background: var(--color-bg-base);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.room-composer-bar:focus-within {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 16%, transparent);
+}
+
+/* Compact floating-style reconnecting pill */
+.room-app-shell .reconnecting-banner {
+  margin: 8px 12px 0;
+  border-radius: 10px;
+  padding: 7px 14px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* Light mode subtle polish for dot grid */
+:root[data-theme="light"] .timeline-scroll-area {
+  background-image: radial-gradient(rgba(9, 9, 11, 0.055) 1px, transparent 1px);
+}
+
+:root[data-theme="light"] .transfer-bubble-card {
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(9, 9, 11, 0.05);
+}
+
+@media (max-width: 768px) {
+  .room-main-column {
+    border-radius: 14px;
+  }
+
+  .room-composer-wrapper {
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+}

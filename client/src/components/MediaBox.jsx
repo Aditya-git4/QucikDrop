@@ -337,7 +337,19 @@ export function MediaBox({
                         <span>Queued</span>
                       </span>
                     )}
-                    {(tx.status === 'interrupted' || tx.status === 'failed') && (
+                    {tx.status === 'interrupted' && (
+                      <span style={{ color: 'var(--color-status-relay, #f59e0b)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                        <AlertTriangle size={12} />
+                        <span>Interrupted</span>
+                      </span>
+                    )}
+                    {tx.status === 'cancelled' && (
+                      <span style={{ color: 'var(--color-text-muted)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                        <X size={12} />
+                        <span>Cancelled</span>
+                      </span>
+                    )}
+                    {(tx.status === 'failed' || tx.status === 'error') && (
                       <span style={{ color: 'var(--color-status-error, #f87171)', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
                         <AlertTriangle size={12} />
                         <span>Failed</span>
@@ -380,6 +392,7 @@ export function MediaBox({
                     <a
                       href={downloadUrl}
                       download={tx.fileName}
+                      rel="noopener"
                       className="btn btn-primary"
                       style={{ height: '32px', padding: '0 10px', fontSize: '0.78rem', gap: '5px' }}
                       aria-label={`Save ${tx.fileName}`}
@@ -401,7 +414,7 @@ export function MediaBox({
                     </button>
                   )}
 
-                  {(tx.status === 'interrupted' || tx.status === 'failed') && (
+                  {(tx.status === 'interrupted' || tx.status === 'failed' || tx.status === 'error' || (tx.status === 'cancelled' && tx.file)) && (
                     <button
                       type="button"
                       onClick={() => onRetryTransfer && onRetryTransfer(tx)}

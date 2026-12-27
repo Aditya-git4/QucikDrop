@@ -438,6 +438,7 @@ export function FilePreviewModal({ isOpen, onClose, file }) {
         <a
           href={file.downloadUrl}
           download={file.fileName}
+          rel="noopener"
           className="btn btn-primary"
           style={{
             flex: 1,

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { CopyButton } from './CopyButton.jsx';
+import { DeviceAvatar } from './avatar/DeviceAvatar.jsx';
+import './roomRedesign.css';
 import { downloadAllAsZip } from '../utils/fileUtils.js';
 import { formatBytes } from '../utils/formatBytes.js';
 import { hapticTap, playSuccessSound } from '../utils/soundEffects.js';
@@ -289,8 +291,12 @@ export function RoomSidebar({
         <div className="session-device-pair">
           {/* Host / You */}
           <div className="device-chip me-chip">
-            <div className="device-chip-icon">
-              <Laptop size={15} strokeWidth={1.75} />
+            <div className="device-chip-avatar">
+              <DeviceAvatar
+                name={myDeviceName || 'Host'}
+                size={36}
+                mood={activeTransfers.length > 0 ? 'carrying' : isConnected ? 'happy' : 'curious'}
+              />
             </div>
             <div className="device-chip-meta">
               <span className="device-chip-role">{isOwner ? 'Host (You)' : 'Guest (You)'}</span>
@@ -320,8 +326,20 @@ export function RoomSidebar({
 
           {/* Peer */}
           <div className="device-chip peer-chip">
-            <div className="device-chip-icon">
-              <Smartphone size={15} strokeWidth={1.75} />
+            <div className="device-chip-avatar">
+              <DeviceAvatar
+                name={peerDeviceName || 'Waiting'}
+                size={36}
+                mood={
+                  isPeerReconnecting
+                    ? 'worried'
+                    : activeTransfers.length > 0
+                      ? 'carrying'
+                      : isConnected
+                        ? 'happy'
+                        : 'curious'
+                }
+              />
             </div>
             <div className="device-chip-meta">
               <span className="device-chip-role">{isOwner ? 'Guest' : 'Host'}</span>

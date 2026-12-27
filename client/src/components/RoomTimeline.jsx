@@ -507,7 +507,9 @@ export function RoomTimeline({
 
                           <div className="transfer-details">
                             <span>{formatBytes(tx.fileSize)}</span>
-                            <span className="dot-sep">•</span>
+                            {['completed', 'transferring', 'queued', 'interrupted', 'cancelled', 'failed', 'error'].includes(tx.status) || tx.errorCode === 'RELAY_LIMIT_REACHED' ? (
+                              <span className="dot-sep">•</span>
+                            ) : null}
 
                             {/* Status label */}
                             {tx.status === 'completed' && (
@@ -533,6 +535,12 @@ export function RoomTimeline({
                               <span className="status-label status-label-interrupted">
                                 <AlertTriangle size={11} />
                                 <span>Interrupted</span>
+                              </span>
+                            )}
+                            {tx.status === 'cancelled' && (
+                              <span className="status-label status-label-muted">
+                                <X size={11} />
+                                <span>Cancelled</span>
                               </span>
                             )}
                             {(tx.errorCode === 'RELAY_LIMIT_REACHED' || tx.errorMessage?.includes('Relay limit reached')) && (
@@ -575,6 +583,7 @@ export function RoomTimeline({
                             <a
                               href={tx.downloadUrl}
                               download={tx.fileName}
+                              rel="noopener"
                               className="btn btn-primary btn-transfer-action"
                               aria-label={`Save ${tx.fileName}`}
                             >
@@ -594,7 +603,7 @@ export function RoomTimeline({
                             </button>
                           )}
 
-                          {(tx.status === 'interrupted' || tx.status === 'failed') && (
+                          {(tx.status === 'interrupted' || tx.status === 'failed' || tx.status === 'error' || (tx.status === 'cancelled' && tx.file)) && (
                             <button
                               type="button"
                               onClick={() => onRetryTransfer && onRetryTransfer(tx)}
@@ -614,7 +623,7 @@ export function RoomTimeline({
                           <div className="transfer-progress-track">
                             <div
                               className="transfer-progress-fill"
-                              style={{ width: `${tx.progress || 0}%` }}
+                              style={{ width: `${Math.min(100, Math.max(0, tx.progress || tx.percent || 0))}%` }}
                             />
                           </div>
                           <div className="transfer-progress-stats">
