@@ -114,12 +114,18 @@ export function useFileTransfer({ peerConnection, signalingClient = null }) {
   useEffect(() => {
     if (!peerConnection && !signalingClient) return;
 
+    const prevBlobUrls = managerRef.current?.createdBlobUrls;
     if (managerRef.current) {
-      managerRef.current.destroy();
+      managerRef.current.destroy({ revokeBlobs: false });
       managerRef.current = null;
     }
 
     const manager = new FileTransferManager(peerConnection, signalingClient);
+    if (prevBlobUrls) {
+      for (const u of prevBlobUrls) {
+        manager.createdBlobUrls.add(u);
+      }
+    }
     managerRef.current = manager;
 
     const handleTransferStarted = (data) => {
@@ -276,7 +282,7 @@ export function useFileTransfer({ peerConnection, signalingClient = null }) {
       signalingClient?.off('peerJoined', handleSignalingReady);
       signalingClient?.off('roomJoined', handleSignalingReady);
       if (managerRef.current) {
-        managerRef.current.destroy();
+        managerRef.current.destroy({ revokeBlobs: false });
         managerRef.current = null;
       }
     };
@@ -342,14 +348,16 @@ export function useFileTransfer({ peerConnection, signalingClient = null }) {
   }, []);
 
   /** Completely reset and destroy transfer manager, active transfers, and queue */
-  const resetFileTransfer = useCallback(() => {
+  const resetFileTransfer = useCallback((options = { revokeBlobs: true }) => {
     if (managerRef.current) {
-      managerRef.current.destroy();
+      managerRef.current.destroy(options);
       managerRef.current = null;
     }
     sendQueueRef.current = [];
     isSendingRef.current = false;
-    setTransfers([]);
+    if (options.revokeBlobs) {
+      setTransfers([]);
+    }
   }, []);
 
   return {

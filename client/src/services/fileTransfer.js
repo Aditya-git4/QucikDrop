@@ -1,6 +1,12 @@
 import { sanitizeFileName, getSafeBlobMimeType } from '../utils/fileUtils.js';
 import { createSha256Incremental } from '../utils/cryptoUtils.js';
 import { debugLogger } from '../utils/debugLogger.js';
+import {
+  isOpfsSupported,
+  OPFS_MIN_FILE_SIZE,
+  OpfsReceiveSession,
+  removeOpfsFile
+} from './opfsReceiver.js';
 
 export const RELAY_CHUNK_SIZE = 16384; // 16 KiB per chunk on WebSocket relay
 export const DC_MAX_CHUNK_SIZE = 65536; // 64 KiB upper bound for WebRTC DataChannel frames
@@ -32,6 +38,13 @@ export class FileTransferManager {
     this.signalingClient = signalingClient;
     /** @type {Set<string>} Track created blob URLs to safely revoke upon destroy */
     this.createdBlobUrls = new Set();
+    /** @type {Set<string>} Track OPFS temp file keys to delete when blob URLs are revoked */
+    this.createdOpfsFiles = new Set();
+
+    if (typeof window !== 'undefined') {
+      this._onUnload = () => this.revokeCreatedBlobUrls();
+      window.addEventListener('beforeunload', this._onUnload);
+    }
 
     /** @type {number} Per-sender monotonic stream ID counter */
     this.nextStreamId = 1;
@@ -176,16 +189,20 @@ export class FileTransferManager {
   /**
    * Teardown FileTransferManager: unregister all listeners from peerConnection and signalingClient,
    * clear all active timers, cancel active transfers, and clear event subscribers.
+   * @param {{ revokeBlobs?: boolean }} [options]
    */
-  destroy() {
+  destroy(options = { revokeBlobs: false }) {
     if (this.peerConnection) {
-      this.peerConnection.off('controlMessage', this.onPcControlMessage);
       this.peerConnection.off('fileChunk', this.onPcFileChunk);
+      this.peerConnection.off('channelStateChange', this.onPcChannelStateChange);
     }
-
     if (this.signalingClient) {
-      this.signalingClient.off('controlMessage', this.onScControlMessage);
-      this.signalingClient.off('fileChunk', this.onScFileChunk);
+      this.signalingClient.off('binaryChunk', this.onScBinaryChunk);
+      this.signalingClient.off('fileStart', this.onScFileStart);
+      this.signalingClient.off('fileReady', this.onScFileReady);
+      this.signalingClient.off('fileAck', this.onScFileAck);
+      this.signalingClient.off('fileComplete', this.onScFileComplete);
+      this.signalingClient.off('fileCancel', this.onScFileCancel);
       this.signalingClient.off('peerDisconnected', this.onScPeerDisconnected);
       this.signalingClient.off('roomError', this.onScRoomError);
     }
@@ -202,6 +219,19 @@ export class FileTransferManager {
     this.activeSends.clear();
     this.listeners.clear();
 
+    if (options && options.revokeBlobs) {
+      this.revokeCreatedBlobUrls();
+      if (this._onUnload && typeof window !== 'undefined') {
+        window.removeEventListener('beforeunload', this._onUnload);
+        this._onUnload = null;
+      }
+    }
+  }
+
+  /**
+   * Revoke all created blob URLs and remove any OPFS temp files upon explicit session termination.
+   */
+  revokeCreatedBlobUrls() {
     if (typeof URL !== 'undefined' && URL.revokeObjectURL && this.createdBlobUrls) {
       for (const url of this.createdBlobUrls) {
         try {
@@ -209,6 +239,12 @@ export class FileTransferManager {
         } catch {}
       }
       this.createdBlobUrls.clear();
+    }
+    if (this.createdOpfsFiles && this.createdOpfsFiles.size > 0) {
+      for (const fileKey of this.createdOpfsFiles) {
+        removeOpfsFile(fileKey);
+      }
+      this.createdOpfsFiles.clear();
     }
   }
 
@@ -1015,6 +1051,8 @@ export class FileTransferManager {
       receivedChunkIndices: new Set(),
       chunks: [],
       blobParts: [],
+      opfsSession: null,
+      useOpfs: false,
       hasher: createSha256Incremental(),
       startTime: Date.now(),
       lastProgressEmit: 0,
@@ -1024,6 +1062,27 @@ export class FileTransferManager {
       inactivityTimer: null,
       completionTimeout: null
     };
+
+    // For files >= 1 MiB, stream received chunks directly to OPFS via a dedicated Web Worker
+    // so multi-GB transfers keep JS heap flat (transparent fallback to Blob parts if unavailable).
+    if (sizeNumber >= OPFS_MIN_FILE_SIZE && isOpfsSupported()) {
+      const opfsSession = new OpfsReceiveSession(transferId);
+      receiveRecord.opfsSession = opfsSession;
+      opfsSession.open().then((opened) => {
+        if (!opened || receiveRecord.isCancelled || receiveRecord.isFinished || receiveRecord.blobParts.length > 0) {
+          if (!receiveRecord.isFinished) {
+            opfsSession.abort();
+          }
+          return;
+        }
+        // Drain any early chunks buffered while the worker was opening, then drop JS heap refs
+        for (const earlyChunk of receiveRecord.chunks) {
+          opfsSession.write(earlyChunk);
+        }
+        receiveRecord.chunks = [];
+        receiveRecord.useOpfs = true;
+      });
+    }
 
     this.activeReceives.set(receiveRecord.streamId, receiveRecord);
     this.transferToStreamId.set(transferId, receiveRecord.streamId);
@@ -1141,7 +1200,11 @@ export class FileTransferManager {
     // Incremental SHA-256 hash update on raw file payload
     receiveRecord.hasher.update(payload);
 
-    receiveRecord.chunks.push(payload);
+    if (receiveRecord.useOpfs && receiveRecord.opfsSession) {
+      receiveRecord.opfsSession.write(payload);
+    } else {
+      receiveRecord.chunks.push(payload);
+    }
     receiveRecord.receivedBytes += payload.byteLength;
 
     // ACK CREDITS (WebSocket relay transport only):
@@ -1189,8 +1252,9 @@ export class FileTransferManager {
       return;
     }
 
-    // Memory batching: every 32 chunks (~512 KiB - 2 MiB), roll into a native Blob part to save JS heap
-    if (receiveRecord.chunks.length >= 32) {
+    // Memory batching (in-memory fallback only): skip rolling while OPFS worker is opening
+    const isOpfsOpening = receiveRecord.opfsSession && receiveRecord.opfsSession.state === 'opening';
+    if (!receiveRecord.useOpfs && !isOpfsOpening && receiveRecord.chunks.length >= 32) {
       receiveRecord.blobParts.push(new Blob(receiveRecord.chunks));
       receiveRecord.chunks = [];
     }
@@ -1330,44 +1394,88 @@ export class FileTransferManager {
       return;
     }
 
-    // 3. Assemble final Blob from batched parts + remaining chunks
+    // 3. Assemble final Blob (disk-backed via OPFS worker when active, else in-memory Blob parts)
+    const safeMime = getSafeBlobMimeType(mimeType, fileName);
+
+    const completeWithBlob = (finalBlob, opfsFileKey = null) => {
+      if (opfsFileKey && this.createdOpfsFiles) {
+        this.createdOpfsFiles.add(opfsFileKey);
+      }
+      const downloadUrl = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(finalBlob) : null;
+      if (downloadUrl && this.createdBlobUrls) {
+        this.createdBlobUrls.add(downloadUrl);
+      }
+
+      // Final ACK credit on completion
+      if (receiveRecord.transport === 'websocket' && (receiveRecord.lastAckedBytes || 0) < receiveRecord.receivedBytes) {
+        receiveRecord.lastAckedBytes = receiveRecord.receivedBytes;
+        this.sendControlOnTransport({
+          type: 'file:ack',
+          transferId: receiveRecord.transferId,
+          streamId: receiveRecord.streamId,
+          bytesReceived: receiveRecord.receivedBytes
+        }, 'websocket');
+      }
+
+      // 4. Clean up stream from active receives
+      this.cleanupStream(streamId);
+
+      // 5. Emit verified completion (now reaches 100%)
+      this.emit('transferCompleted', {
+        transferId,
+        streamId,
+        fileName,
+        fileSize,
+        mimeType,
+        fileHash: actualHash,
+        verified: true,
+        downloadUrl,
+        blob: finalBlob,
+        direction: 'receive'
+      });
+    };
+
+    if (receiveRecord.useOpfs && receiveRecord.opfsSession) {
+      receiveRecord.opfsSession
+        .finalize(safeMime)
+        .then((result) => {
+          if (result && result.blob) {
+            completeWithBlob(result.blob, result.fileKey);
+          } else {
+            this.emit('transferError', {
+              transferId,
+              streamId,
+              fileName,
+              code: 'STORAGE_ERROR',
+              message: 'Transfer interrupted',
+              error: 'Failed to finalize received file in browser storage.',
+              direction: 'receive',
+              retryable: true
+            });
+            this.cleanupStream(streamId);
+          }
+        })
+        .catch(() => {
+          this.emit('transferError', {
+            transferId,
+            streamId,
+            fileName,
+            code: 'STORAGE_ERROR',
+            message: 'Transfer interrupted',
+            error: 'Failed to finalize received file in browser storage.',
+            direction: 'receive',
+            retryable: true
+          });
+          this.cleanupStream(streamId);
+        });
+      return;
+    }
+
     if (chunks.length > 0) {
       blobParts.push(new Blob(chunks));
     }
-    const safeMime = getSafeBlobMimeType(mimeType, fileName);
     const finalBlob = new Blob(blobParts, { type: safeMime });
-    const downloadUrl = typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(finalBlob) : null;
-    if (downloadUrl && this.createdBlobUrls) {
-      this.createdBlobUrls.add(downloadUrl);
-    }
-
-    // Final ACK credit on completion
-    if (receiveRecord.transport === 'websocket' && (receiveRecord.lastAckedBytes || 0) < receiveRecord.receivedBytes) {
-      receiveRecord.lastAckedBytes = receiveRecord.receivedBytes;
-      this.sendControlOnTransport({
-        type: 'file:ack',
-        transferId: receiveRecord.transferId,
-        streamId: receiveRecord.streamId,
-        bytesReceived: receiveRecord.receivedBytes
-      }, 'websocket');
-    }
-
-    // 4. Clean up stream from active receives
-    this.cleanupStream(streamId);
-
-    // 5. Emit verified completion (now reaches 100%)
-    this.emit('transferCompleted', {
-      transferId,
-      streamId,
-      fileName,
-      fileSize,
-      mimeType,
-      fileHash: actualHash,
-      verified: true,
-      downloadUrl,
-      blob: finalBlob,
-      direction: 'receive'
-    });
+    completeWithBlob(finalBlob, null);
   }
 
   /**
@@ -1385,6 +1493,10 @@ export class FileTransferManager {
         clearTimeout(record.completionTimeout);
         record.completionTimeout = null;
       }
+      if (record.opfsSession && !record.isFinished) {
+        record.opfsSession.abort();
+      }
+      record.opfsSession = null;
       record.chunks = [];
       record.blobParts = [];
       record.isCancelled = true;

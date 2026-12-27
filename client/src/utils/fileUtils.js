@@ -1,21 +1,22 @@
-import JSZip from 'jszip';
-
 // Windows DOS reserved device names
 const WINDOWS_RESERVED_NAMES = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$/i;
 
-// Dangerous MIME patterns that execute active scripts or markup in browser origins
-const DANGEROUS_MIME_PATTERNS = [
-  /^text\/html/i,
-  /^application\/(x-)?(xhtml\+xml|xml)/i,
-  /^text\/xml/i,
-  /^application\/(x-)?(javascript|ecmascript)/i,
-  /^text\/(javascript|ecmascript)/i,
-  /^image\/svg\+xml/i,
-  /^application\/(x-)?(msdownload|sh|csh|bat|cmd|x-msdos-program|x-executable)/i
-];
+// Allowed safe MIME types for client-side Blob creation (strict allowlist)
+const ALLOWED_EXACT_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'application/pdf'
+]);
 
-// Dangerous file extensions associated with executable content or scripts
-const DANGEROUS_EXTENSIONS = /\.(html?|xhtml|xht|svg|xml|js|mjs|cjs|vbs|exe|bat|cmd|msi|scr|sh|bash|ps1|hta|wsf)$/i;
+const DANGEROUS_EXTENSIONS_PATTERN = /^(html?|xhtml|svg|xml|js|mjs|cjs|vbs|exe|bat|cmd|msi|scr|sh|bash|ps1|hta|wsf|php|cgi|pl)$/i;
+
+const SAFE_IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif']);
+const SAFE_AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'weba', 'wma']);
+const SAFE_VIDEO_EXTS = new Set(['mp4', 'webm', 'ogv', 'mov', 'mkv', 'avi', 'm4v']);
 
 /**
  * Sanitize a filename to prevent path traversal, control character injection,
@@ -64,31 +65,75 @@ export function sanitizeFileName(rawName) {
 }
 
 /**
- * Return a safe MIME type for client-side Blob creation.
- * Active executable markup/scripts (HTML, SVG, JavaScript, executables) are coerced to
- * 'application/octet-stream' to prevent same-origin DOM XSS when blob URLs are opened or navigated to.
- * Safe media (JPEG, PNG, WebP, GIF, audio/*, video/*, PDF, text/plain) are preserved.
+ * Return a safe MIME type for client-side Blob creation using a strict allow list.
+ * Only image/jpeg, png, gif, webp, avif, audio/*, video/*, and application/pdf are permitted.
+ * Case-insensitive, parameters stripped, extension checked, and double extensions neutralized.
+ * Everything else falls back to 'application/octet-stream'.
  *
  * @param {string | undefined | null} declaredMimeType
  * @param {string} [fileName='']
  * @returns {string}
  */
 export function getSafeBlobMimeType(declaredMimeType, fileName = '') {
-  if (fileName && DANGEROUS_EXTENSIONS.test(fileName)) {
+  if (typeof declaredMimeType !== 'string' || !declaredMimeType.trim()) {
     return 'application/octet-stream';
   }
 
-  if (typeof declaredMimeType === 'string' && declaredMimeType.trim()) {
-    const trimmed = declaredMimeType.trim().toLowerCase();
-    for (const pattern of DANGEROUS_MIME_PATTERNS) {
-      if (pattern.test(trimmed)) {
+  // 1. Strip parameters and convert to lowercase (e.g. "image/png; charset=utf-8" -> "image/png")
+  const baseMime = declaredMimeType.split(';')[0].trim().toLowerCase();
+
+  // 2. Strict allowlist validation
+  const isAllowed =
+    ALLOWED_EXACT_MIMES.has(baseMime) ||
+    baseMime.startsWith('audio/') ||
+    baseMime.startsWith('video/');
+
+  if (!isAllowed) {
+    return 'application/octet-stream';
+  }
+
+  // 3. Extension verification & double-extension defense
+  if (fileName && typeof fileName === 'string') {
+    const name = fileName.trim().toLowerCase();
+    const parts = name.split('.').filter(Boolean);
+
+    // Double extension check: if any intermediate component is an executable or markup script
+    if (parts.length > 2) {
+      const intermediateParts = parts.slice(1, -1);
+      if (intermediateParts.some((ext) => DANGEROUS_EXTENSIONS_PATTERN.test(ext))) {
         return 'application/octet-stream';
       }
     }
-    return declaredMimeType.trim();
+
+    // Terminal extension check
+    if (parts.length > 1) {
+      const lastExt = parts[parts.length - 1];
+      if (DANGEROUS_EXTENSIONS_PATTERN.test(lastExt)) {
+        return 'application/octet-stream';
+      }
+
+      // Verify extension matches declared allowlisted MIME type
+      if (baseMime.startsWith('image/')) {
+        if (!SAFE_IMAGE_EXTS.has(lastExt)) {
+          return 'application/octet-stream';
+        }
+      } else if (baseMime === 'application/pdf') {
+        if (lastExt !== 'pdf') {
+          return 'application/octet-stream';
+        }
+      } else if (baseMime.startsWith('audio/')) {
+        if (!SAFE_AUDIO_EXTS.has(lastExt)) {
+          return 'application/octet-stream';
+        }
+      } else if (baseMime.startsWith('video/')) {
+        if (!SAFE_VIDEO_EXTS.has(lastExt)) {
+          return 'application/octet-stream';
+        }
+      }
+    }
   }
 
-  return 'application/octet-stream';
+  return baseMime === 'image/jpg' ? 'image/jpeg' : baseMime;
 }
 
 /**
@@ -105,6 +150,7 @@ export function triggerDownload(fileOrUrl, fileName) {
   const a = document.createElement('a');
   a.href = url;
   a.download = safeName;
+  a.rel = 'noopener';
   a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
@@ -318,6 +364,7 @@ export async function downloadAllAsZip(
 ) {
   if (!fileList || fileList.length === 0) return;
 
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const usedNames = new Set();
 
