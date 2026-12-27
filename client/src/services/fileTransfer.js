@@ -12,9 +12,9 @@ export const RELAY_CHUNK_SIZE = 16384; // 16 KiB per chunk on WebSocket relay
 export const DC_MAX_CHUNK_SIZE = 65536; // 64 KiB upper bound for WebRTC DataChannel frames
 export const DC_MAX_PAYLOAD_LIMIT = 65536 - 8; // 65528 bytes max payload so 8-byte header + payload <= 65536
 export const CHUNK_SIZE = 16384; // Default chunk size for backwards compatibility
-export const READ_BLOCK_SIZE = 256 * 1024; // 256 KiB read buffer for file.slice()
-export const HIGH_WATER_MARK = 4 * 1024 * 1024; // 4 MiB backpressure pause threshold for DataChannel
-export const LOW_WATER_MARK = 1 * 1024 * 1024; // 1 MiB backpressure resume threshold for DataChannel
+export const READ_BLOCK_SIZE = 1024 * 1024; // 1 MiB read buffer for file.slice() (4x fewer slice/IPC ticks)
+export const HIGH_WATER_MARK = 8 * 1024 * 1024; // 8 MiB backpressure pause threshold for DataChannel
+export const LOW_WATER_MARK = 2 * 1024 * 1024; // 2 MiB backpressure resume threshold for DataChannel
 export const WS_HIGH_WATER_MARK = 512 * 1024; // 512 KiB backpressure pause threshold for WebSocket relay
 export const WS_LOW_WATER_MARK = 256 * 1024; // 256 KiB backpressure resume threshold for WebSocket relay
 export const PROGRESS_EMIT_INTERVAL_MS = 100; // Update progress UI only every ~100 ms

@@ -5631,3 +5631,103 @@ details[open] .faq-summary::after {
 :root[data-theme="light"] .btn-screen-cancel:hover {
   background: rgba(15, 23, 42, 0.12);
 }
+
+/* ============================================================================
+   Telegram-Inspired Room Chat Polish, Status Icon Gap & Dead-QR Fix
+   ============================================================================ */
+.status-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.status-label svg {
+  flex-shrink: 0;
+}
+
+.invite-used-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.invite-used-text {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.48;
+  color: var(--color-text-secondary);
+}
+
+.btn-renew-sidebar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* Smooth Telegram-style spring bubble entrance */
+@keyframes tgBubbleIn {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.timeline-item-message,
+.timeline-item-transfer,
+.timeline-item-batch {
+  animation: tgBubbleIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.timeline-bubble {
+  border-radius: 18px;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
+}
+
+.timeline-item-message.is-me .timeline-bubble {
+  border-bottom-right-radius: 6px;
+}
+
+.timeline-item-message.is-peer .timeline-bubble {
+  border-bottom-left-radius: 6px;
+}
+
+/* Crisp press feedback on room buttons & composer send */
+.composer-send-btn,
+.room-nav-tab,
+.btn {
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.composer-send-btn:active:not(:disabled),
+.room-nav-tab:active,
+.btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* Calm pulsing reconnecting banner */
+.reconnecting-banner {
+  animation: tgReconnectPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes tgReconnectPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.78; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline-item-message,
+  .timeline-item-transfer,
+  .timeline-item-batch,
+  .reconnecting-banner {
+    animation: none !important;
+  }
+}

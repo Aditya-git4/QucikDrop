@@ -703,7 +703,7 @@ describe('fileTransferProtocol', () => {
     receiver.destroy();
   });
 
-  it('applies 512 KiB backpressure high-water mark on websocket and 4 MiB on DataChannel', () => {
+  it('applies 512 KiB backpressure high-water mark on websocket and 8 MiB on DataChannel', () => {
     const mockPc = new MockEmitter();
     mockPc.fileChannel = { readyState: 'open', bufferedAmount: 0 };
     const mockSc = new MockEmitter();
@@ -711,11 +711,11 @@ describe('fileTransferProtocol', () => {
 
     const manager = new FileTransferManager(mockPc, mockSc);
 
-    // DataChannel: HIGH_WATER_MARK = 4 MiB
-    mockPc.fileChannel.bufferedAmount = 4 * 1024 * 1024 - 1;
+    // DataChannel: HIGH_WATER_MARK = 8 MiB
+    mockPc.fileChannel.bufferedAmount = 8 * 1024 * 1024 - 1;
     assert.equal(manager.shouldPauseForBackpressure('webrtc-dc'), false);
 
-    mockPc.fileChannel.bufferedAmount = 4 * 1024 * 1024;
+    mockPc.fileChannel.bufferedAmount = 8 * 1024 * 1024;
     assert.equal(manager.shouldPauseForBackpressure('webrtc-dc'), true);
 
     // WebSocket relay: WS_HIGH_WATER_MARK = 512 KiB

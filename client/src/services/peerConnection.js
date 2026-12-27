@@ -58,7 +58,7 @@ export class PeerConnectionManager {
     /** @type {object | null} */
     this.connectionStats = null;
     this.statsTimer = null;
-    this.bufferedThreshold = 1024 * 1024; // 1 MiB backpressure low threshold
+    this.bufferedThreshold = 2 * 1024 * 1024; // 2 MiB backpressure low threshold (keeps SCTP pipe saturated)
 
     /** @type {Set<string>} */
     this.gatheredCandidateTypes = new Set();

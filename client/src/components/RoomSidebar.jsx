@@ -405,7 +405,7 @@ export function RoomSidebar({
         <div className="totals-grid">
           <div className="total-metric">
             <span className="metric-value">{completedTransfers.length}</span>
-            <span className="metric-label">Transferred</span>
+            <span className="metric-label">Files</span>
           </div>
           <div className="total-metric">
             <span className="metric-value">{formatBytes(totalBytesTransferred)}</span>
@@ -454,43 +454,54 @@ export function RoomSidebar({
             <span className="sidebar-section-title">Invite Link</span>
           </div>
 
-          <div className="compact-qr-container">
-            <div className="compact-qr-frame">
-              <canvas ref={qrCanvasRef} width="120" height="120" />
+          {isOwner && (isConnected || isPeerReconnecting) ? (
+            <div className="invite-used-notice">
+              <p className="invite-used-text">
+                {isPeerReconnecting
+                  ? `Waiting for ${peerDeviceName || 'your device'} to reconnect. The old QR code is single-use and already claimed.`
+                  : `Paired with ${peerDeviceName || 'your device'}. This invite link has already been used.`}
+              </p>
+              {onRenewInvite && (
+                <button
+                  type="button"
+                  onClick={onRenewInvite}
+                  className="btn btn-secondary btn-renew-sidebar"
+                  style={{ width: '100%', fontSize: '0.78rem', height: '34px' }}
+                >
+                  <RefreshCw size={13} strokeWidth={2} />
+                  <span>Generate new QR &amp; link</span>
+                </button>
+              )}
             </div>
-            <div className="compact-invite-actions">
-              <input
-                type="text"
-                readOnly
-                value={invitationUrl}
-                className="input input-mono compact-url-input"
-                aria-label="Invitation URL"
-              />
-              <div className="compact-btn-row">
-                <CopyButton text={invitationUrl} label="Copy link" copiedLabel="Copied" />
-                {typeof navigator !== 'undefined' && Boolean(navigator.share) && (
-                  <button
-                    type="button"
-                    onClick={handleShare}
-                    className="btn btn-secondary compact-share-btn"
-                    aria-label="Share invitation link"
-                  >
-                    <Share2 size={13} strokeWidth={1.75} />
-                    <span>Share</span>
-                  </button>
-                )}
+          ) : (
+            <div className="compact-qr-container">
+              <div className="compact-qr-frame">
+                <canvas ref={qrCanvasRef} width="120" height="120" />
+              </div>
+              <div className="compact-invite-actions">
+                <input
+                  type="text"
+                  readOnly
+                  value={invitationUrl}
+                  className="input input-mono compact-url-input"
+                  aria-label="Invitation URL"
+                />
+                <div className="compact-btn-row">
+                  <CopyButton text={invitationUrl} label="Copy link" copiedLabel="Copied" />
+                  {typeof navigator !== 'undefined' && Boolean(navigator.share) && (
+                    <button
+                      type="button"
+                      onClick={handleShare}
+                      className="btn btn-secondary compact-share-btn"
+                      aria-label="Share invitation link"
+                    >
+                      <Share2 size={13} strokeWidth={1.75} />
+                      <span>Share</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-          {isOwner && onRenewInvite && isPeerReconnecting && (
-            <button
-              type="button"
-              onClick={onRenewInvite}
-              className="btn btn-secondary btn-renew-sidebar"
-              style={{ width: '100%', marginTop: '10px', fontSize: '0.78rem', height: '32px' }}
-            >
-              Invite another device
-            </button>
           )}
         </div>
       )}
