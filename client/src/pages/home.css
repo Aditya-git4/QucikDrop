@@ -496,6 +496,17 @@
   color: var(--color-text-muted);
 }
 
+/* Mobile-only Camera QR Scan Button (hidden on desktop/tablet >= 769px) */
+.qd-mobile-scan-btn {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .qd-mobile-scan-btn {
+    display: inline-flex;
+  }
+}
+
 /* ── Responsive ───────────────────────────────────────────────────────────── */
 @media (max-width: 820px) {
   .qd-demo-grid,

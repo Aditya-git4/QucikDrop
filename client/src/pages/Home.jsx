@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { getDeviceDefaultName } from '../utils/roomUtils.js';
 import { isValidRoomId, isValidJoinToken } from '../utils/validateInput.js';
 import { PhoneChatDemo } from '../components/motion/PhoneChatDemo.jsx';
+import { QrScannerModal } from '../components/QrScannerModal.jsx';
 import {
   ArrowRight,
   ArrowUpRight,
+  Camera,
   CheckCircle2,
   Link2,
   Lock,
@@ -40,6 +42,7 @@ export function Home({
 
   const [isEditingDeviceName, setIsEditingDeviceName] = useState(false);
   const [showJoinFlow, setShowJoinFlow] = useState(false);
+  const [showQrScanner, setShowQrScanner] = useState(false);
   const [pastedLink, setPastedLink] = useState('');
   const [joinHint, setJoinHint] = useState('');
   const [joinError, setJoinError] = useState('');
@@ -122,6 +125,22 @@ export function Home({
     onJoinRoom(parsed.roomId, parsed.token, cleanName, parsed.roomKey);
   };
 
+  const handleQrScanned = useCallback((decodedText) => {
+    setShowQrScanner(false);
+    const parsed = parseInviteInput(decodedText);
+    if (!parsed) {
+      setShowJoinFlow(true);
+      setPastedLink(decodedText || '');
+      setJoinError('That QR code is not a valid QuickDrop invite link.');
+      return;
+    }
+    const cleanName = deviceName.trim() || getDeviceDefaultName();
+    try {
+      localStorage.setItem('quickdrop:deviceName', cleanName);
+    } catch (_) {}
+    onJoinRoom(parsed.roomId, parsed.token, cleanName, parsed.roomKey);
+  }, [deviceName, onJoinRoom]);
+
   return (
     <div className="qd-home">
       {/* ── Hero ─────────────────────────────────────────────────────────── */}
@@ -165,6 +184,16 @@ export function Home({
               >
                 <Link2 size={16} strokeWidth={2} />
                 <span>Join with invite link</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowQrScanner(true)}
+                className="qd-btn-secondary qd-mobile-scan-btn"
+                aria-label="Scan QR code with camera"
+              >
+                <Camera size={16} strokeWidth={2} />
+                <span>Scan QR</span>
               </button>
             </div>
 
@@ -446,6 +475,12 @@ export function Home({
           </details>
         </div>
       </section>
+
+      <QrScannerModal
+        isOpen={showQrScanner}
+        onClose={() => setShowQrScanner(false)}
+        onScan={handleQrScanned}
+      />
     </div>
   );
 }
