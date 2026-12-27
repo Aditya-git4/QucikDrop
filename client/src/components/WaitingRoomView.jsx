@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { CopyButton } from './CopyButton.jsx';
+import { QrSkeleton } from './RoomSkeleton.jsx';
 import { hapticTap } from '../utils/soundEffects.js';
 import { isDebugEnabled } from '../utils/debugLogger.js';
 import { buildInvitationUrl } from '../utils/roomUtils.js';
@@ -124,8 +125,14 @@ export function WaitingRoomView({
         <div className="waiting-qr-card">
           <div className="qr-accent-halo" />
           <div className="waiting-qr-frame">
-            <canvas ref={canvasRef} width="200" height="200" />
-            <div className="qr-scan-line" aria-hidden="true" />
+            {!inviteUrl ? (
+              <QrSkeleton />
+            ) : (
+              <>
+                <canvas ref={canvasRef} width="200" height="200" />
+                <div className="qr-scan-line" aria-hidden="true" />
+              </>
+            )}
           </div>
           <span className="qr-scan-caption">Scan with your phone's camera</span>
         </div>
@@ -235,7 +242,7 @@ export function WaitingRoomView({
           <div className="localhost-dev-note">
             <Info size={16} className="dev-note-icon" />
             <div className="dev-note-content">
-              <strong>Testing on phone over Wi-Fi?</strong>
+              <strong>Testing on phone over Wi-Fi?</strong>{' '}
               <span>
                 Phones cannot reach localhost. Open this app using your local IP (e.g. http://192.168.1.X:5000).
               </span>

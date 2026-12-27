@@ -1,0 +1,233 @@
+/* ============================================================================
+   BeamTransferAnimation — File -> Light Beam -> Globe -> Target Device
+   GPU-composited transform/opacity only. Respects prefers-reduced-motion.
+   ============================================================================ */
+
+.beam-stage {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  contain: layout paint;
+}
+
+.beam-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+/* Wireframe globe */
+.beam-globe-ring {
+  stroke: var(--border-highlight, rgba(255, 255, 255, 0.28));
+  fill: color-mix(in srgb, var(--color-brand) 6%, var(--color-bg-surface-1));
+}
+
+.beam-globe-meridian {
+  stroke: color-mix(in srgb, var(--color-brand) 38%, var(--border-medium));
+  fill: none;
+  transform-origin: 180px 52px;
+  animation: beamMeridianSpin 6s linear infinite;
+}
+
+.beam-globe-meridian-2 {
+  animation-delay: -3s;
+}
+
+.beam-globe-lat {
+  stroke: var(--border-subtle, rgba(255, 255, 255, 0.12));
+  fill: none;
+}
+
+@keyframes beamMeridianSpin {
+  0% { transform: scaleX(1); opacity: 0.85; }
+  25% { transform: scaleX(0.35); opacity: 0.45; }
+  50% { transform: scaleX(0.08); opacity: 0.2; }
+  75% { transform: scaleX(0.35); opacity: 0.45; }
+  100% { transform: scaleX(1); opacity: 0.85; }
+}
+
+/* File lifting out of source device and dissolving into beam */
+.beam-file-send {
+  transform-origin: 48px 52px;
+  animation: beamFileLaunch 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes beamFileLaunch {
+  0%   { transform: translate(0px, 0px) scale(1); opacity: 1; }
+  28%  { transform: translate(18px, -4px) scale(0.75); opacity: 0.9; }
+  42%  { transform: translate(34px, -4px) scale(0.25); opacity: 0; }
+  100% { transform: translate(34px, -4px) scale(0.25); opacity: 0; }
+}
+
+/* File materializing on target device */
+.beam-file-receive {
+  transform-origin: 312px 52px;
+  animation: beamFileArrive 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes beamFileArrive {
+  0%, 56% { transform: translate(-24px, -4px) scale(0.25); opacity: 0; }
+  74%     { transform: translate(0px, -2px) scale(1.06); opacity: 1; }
+  88%, 100% { transform: translate(0px, 0px) scale(1); opacity: 1; }
+}
+
+/* Base track rails */
+.beam-rail {
+  stroke: var(--border-medium);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 4;
+}
+
+/* Travelling light beam pulses */
+.beam-pulse-left {
+  fill: var(--color-brand);
+  animation: beamTravelLeft 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.beam-pulse-right {
+  fill: var(--color-brand);
+  animation: beamTravelRight 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes beamTravelLeft {
+  0%, 16% { transform: translateX(0px) scaleX(0.4); opacity: 0; }
+  26%     { transform: translateX(12px) scaleX(1.2); opacity: 1; }
+  46%     { transform: translateX(78px) scaleX(1); opacity: 1; }
+  54%, 100% { transform: translateX(88px) scaleX(0.3); opacity: 0; }
+}
+
+@keyframes beamTravelRight {
+  0%, 46% { transform: translateX(0px) scaleX(0.3); opacity: 0; }
+  56%     { transform: translateX(10px) scaleX(1.2); opacity: 1; }
+  72%     { transform: translateX(76px) scaleX(1); opacity: 1; }
+  80%, 100% { transform: translateX(86px) scaleX(0.3); opacity: 0; }
+}
+
+/* Globe node flash when beam passes through */
+.beam-globe-core {
+  fill: var(--color-brand);
+  transform-origin: 180px 52px;
+  animation: beamCorePulse 2.4s ease-in-out infinite;
+}
+
+@keyframes beamCorePulse {
+  0%, 38% { transform: scale(0.8); opacity: 0.35; }
+  50%     { transform: scale(1.45); opacity: 1; }
+  64%, 100% { transform: scale(0.8); opacity: 0.35; }
+}
+
+/* Elapsed time & honest estimate row */
+.beam-eta-bar {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.beam-eta-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--color-bg-surface-3, var(--border-subtle));
+  overflow: hidden;
+  position: relative;
+}
+
+.beam-eta-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--color-brand);
+  border-radius: 999px;
+  transform-origin: left center;
+  transition: transform 300ms ease-out;
+}
+
+.beam-eta-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+.beam-eta-elapsed {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+/* ── Compact variant (inline during active file transfers) ────────────────── */
+.beam-compact {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 6px 12px;
+  font-size: 0.76rem;
+  color: var(--color-text-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+  contain: layout paint;
+}
+
+.beam-compact-svg {
+  width: 96px;
+  height: 22px;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.beam-compact-pulse {
+  fill: var(--color-brand);
+  animation: beamCompactTravel 1.6s linear infinite;
+}
+
+@keyframes beamCompactTravel {
+  0%   { transform: translateX(0px); opacity: 0; }
+  15%  { opacity: 1; }
+  85%  { opacity: 1; }
+  100% { transform: translateX(62px); opacity: 0; }
+}
+
+.beam-compact-globe {
+  stroke: var(--color-brand);
+  fill: color-mix(in srgb, var(--color-brand) 10%, transparent);
+  transform-origin: 48px 11px;
+  animation: beamCompactGlobe 1.6s ease-in-out infinite;
+}
+
+@keyframes beamCompactGlobe {
+  0%, 35% { transform: scale(1); }
+  50%     { transform: scale(1.16); }
+  65%, 100% { transform: scale(1); }
+}
+
+.beam-compact-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beam-globe-meridian,
+  .beam-file-send,
+  .beam-file-receive,
+  .beam-pulse-left,
+  .beam-pulse-right,
+  .beam-globe-core,
+  .beam-compact-pulse,
+  .beam-compact-globe {
+    animation: none !important;
+  }
+
+  .beam-pulse-left,
+  .beam-pulse-right,
+  .beam-compact-pulse {
+    opacity: 0.85;
+  }
+}

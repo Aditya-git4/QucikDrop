@@ -1,0 +1,537 @@
+/* ============================================================================
+   QuickDrop — Quiet Instrument Landing Page
+   Flat architectural surfaces, crisp typography, generous whitespace.
+   Zero glows, zero glassmorphism, zero visual clutter.
+   ============================================================================ */
+
+.qd-home {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 24px 96px;
+  color: var(--color-text-primary);
+}
+
+/* ── Hero ─────────────────────────────────────────────────────────────────── */
+.qd-hero {
+  padding: clamp(56px, 11vh, 128px) 0 clamp(56px, 9vh, 96px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 28px;
+}
+
+.qd-hero-headline {
+  margin: 0;
+  font-size: clamp(2.5rem, 6.2vw, 4.5rem);
+  font-weight: 600;
+  line-height: 1.04;
+  letter-spacing: -0.04em;
+  color: var(--color-text-primary);
+  max-width: 16ch;
+}
+
+.qd-hero-lead {
+  margin: 0;
+  font-size: clamp(1.05rem, 1.8vw, 1.2rem);
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+  max-width: 52ch;
+}
+
+.qd-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.qd-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 22px;
+  border: 1px solid var(--color-brand);
+  border-radius: 10px;
+  background: var(--color-brand);
+  color: var(--color-brand-contrast, #ffffff);
+  font-size: 0.94rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease, background 120ms ease;
+}
+
+.qd-btn-primary:hover:not(:disabled) {
+  background: var(--color-brand-hover);
+  border-color: var(--color-brand-hover);
+}
+
+.qd-btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.qd-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.qd-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 20px;
+  border: 1px solid var(--border-medium);
+  border-radius: 10px;
+  background: var(--color-bg-surface-1);
+  color: var(--color-text-primary);
+  font-size: 0.94rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.qd-btn-secondary:hover {
+  border-color: var(--border-highlight);
+  background: var(--color-bg-surface-2);
+}
+
+.qd-btn-secondary:active {
+  transform: scale(0.98);
+}
+
+/* Inline controls bar: PIN + Device Name */
+.qd-hero-meta {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
+
+.qd-pin-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.qd-pin-control input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--color-brand);
+  cursor: pointer;
+}
+
+.qd-pin-input {
+  width: 68px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-medium);
+  border-radius: 6px;
+  background: var(--color-bg-surface-1);
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  text-align: center;
+  letter-spacing: 0.12em;
+}
+
+.qd-meta-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border-medium);
+}
+
+.qd-device-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.qd-device-name {
+  font-weight: 600;
+  color: var(--color-text-primary);
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qd-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.83rem;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.qd-link-btn:hover {
+  color: var(--color-text-primary);
+}
+
+.qd-inline-input {
+  height: 28px;
+  width: 160px;
+  padding: 0 8px;
+  border: 1px solid var(--border-medium);
+  border-radius: 6px;
+  background: var(--color-bg-surface-1);
+  color: var(--color-text-primary);
+  font-size: 0.83rem;
+}
+
+.qd-inline-save {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-medium);
+  border-radius: 6px;
+  background: var(--color-bg-surface-2);
+  color: var(--color-text-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Inline Join Panel */
+.qd-join-panel {
+  width: 100%;
+  max-width: 520px;
+  padding: 20px;
+  border: 1px solid var(--border-medium);
+  border-radius: 12px;
+  background: var(--color-bg-surface-1);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.qd-join-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.qd-join-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.qd-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.qd-icon-btn:hover {
+  background: var(--color-bg-surface-2);
+  color: var(--color-text-primary);
+}
+
+.qd-join-label {
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.qd-join-input {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--border-medium);
+  border-radius: 8px;
+  background: var(--color-bg-base);
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  box-sizing: border-box;
+}
+
+.qd-join-input:focus {
+  outline: none;
+  border-color: var(--color-brand);
+}
+
+.qd-join-hint {
+  font-size: 0.8rem;
+  color: var(--color-status-direct);
+}
+
+.qd-join-error {
+  font-size: 0.8rem;
+  color: var(--color-status-error);
+}
+
+.qd-join-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Platforms Row */
+.qd-platforms {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.qd-platform-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ── Hairline Section Rhythm ──────────────────────────────────────────────── */
+.qd-section {
+  padding: 64px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.qd-section-title {
+  margin: 0 0 10px;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: var(--color-text-primary);
+}
+
+.qd-section-lead {
+  margin: 0 0 36px;
+  font-size: 0.98rem;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+  max-width: 54ch;
+}
+
+/* ── Live Preview Split ───────────────────────────────────────────────────── */
+.qd-demo-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+  gap: 48px;
+  align-items: center;
+}
+
+.qd-demo-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.qd-fact {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.qd-fact-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--color-brand);
+}
+
+.qd-fact h3 {
+  margin: 0 0 4px;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.qd-fact p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+/* ── 3-Column Clean Grid (How it works & Architecture) ────────────────────── */
+.qd-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px;
+}
+
+.qd-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qd-item-icon {
+  color: var(--color-text-secondary);
+  margin-bottom: 4px;
+}
+
+.qd-item h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--color-text-primary);
+}
+
+.qd-item p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.58;
+  color: var(--color-text-secondary);
+}
+
+/* ── Privacy List ─────────────────────────────────────────────────────────── */
+.qd-privacy-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 48px;
+  align-items: start;
+}
+
+.qd-privacy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.qd-privacy-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+.qd-privacy-row strong {
+  color: var(--color-text-primary);
+}
+
+.qd-privacy-icon {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--color-status-direct);
+}
+
+/* ── FAQ Accordion ────────────────────────────────────────────────────────── */
+.qd-faq {
+  display: flex;
+  flex-direction: column;
+}
+
+.qd-faq-item {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.qd-faq-item summary {
+  list-style: none;
+  padding: 18px 0;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.qd-faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.qd-faq-item summary::after {
+  content: '+';
+  font-size: 1.2rem;
+  font-weight: 400;
+  color: var(--color-text-muted);
+  transition: transform 150ms ease;
+}
+
+.qd-faq-item[open] summary::after {
+  content: '−';
+  color: var(--color-text-primary);
+}
+
+.qd-faq-answer {
+  padding: 0 0 18px;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+  max-width: 64ch;
+}
+
+/* ── Footer Line ──────────────────────────────────────────────────────────── */
+.qd-footer {
+  padding-top: 28px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+}
+
+/* ── Responsive ───────────────────────────────────────────────────────────── */
+@media (max-width: 820px) {
+  .qd-demo-grid,
+  .qd-privacy-grid {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+
+  .qd-grid-3 {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+}
+
+@media (max-width: 480px) {
+  .qd-home {
+    padding: 0 16px 64px;
+  }
+
+  .qd-hero {
+    padding: 40px 0 44px;
+    gap: 22px;
+  }
+
+  .qd-hero-actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .qd-btn-primary,
+  .qd-btn-secondary {
+    width: 100%;
+  }
+
+  .qd-meta-sep {
+    display: none;
+  }
+}

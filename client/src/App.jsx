@@ -9,6 +9,7 @@ import { ErrorMessage } from './components/ErrorMessage.jsx';
 import { DebugLog } from './components/DebugLog.jsx';
 import { ActiveSessionBanner } from './components/ActiveSessionBanner.jsx';
 import { FloatingRoomBubble } from './components/FloatingRoomBubble.jsx';
+import { RoomSkeleton } from './components/RoomSkeleton.jsx';
 import { resolveCurrentView, calculateUnreadCount, isSessionLive, canStartNewRoom } from './utils/navigationState.js';
 import { parseInvitationFromUrl, getRoomSession } from './utils/roomUtils.js';
 import { Radio, Download, Sun, Moon, AlertCircle } from 'lucide-react';
@@ -606,7 +607,7 @@ export function App() {
               onReturnToSession={handleReturnToRoom}
             />
           ) : (
-            <React.Suspense fallback={<div className="room-loading-shell" role="status" aria-live="polite">Loading room…</div>}>
+            <React.Suspense fallback={<RoomSkeleton />}>
             <Room
               roomId={roomId || ''}
               joinToken={joinToken}

@@ -1,21 +1,18 @@
 import React from 'react';
-import { MonitorSmartphone } from 'lucide-react';
+import { BeamTransferAnimation } from './motion/BeamTransferAnimation.jsx';
 
 /**
- * Quiet, honest notice shown only while at least one file transfer is actively running.
- * Reminds desktop and mobile users not to close or background the tab mid-stream.
+ * Compact inline transfer animation & honest reminder shown only while
+ * at least one file transfer is actively running.
  */
-export function KeepTabOpenHint({ activeCount = 0 }) {
+export function KeepTabOpenHint({ activeCount = 0, percent = null }) {
   if (!activeCount || activeCount <= 0) return null;
 
   return (
-    <div className="keep-tab-open-hint" role="status" aria-live="polite">
-      <MonitorSmartphone size={14} strokeWidth={2} aria-hidden="true" />
-      <span>
-        {activeCount === 1
-          ? 'Keep this tab open until the transfer finishes.'
-          : `Keep this tab open until all ${activeCount} transfers finish.`}
-      </span>
-    </div>
+    <BeamTransferAnimation
+      variant="compact"
+      activeCount={activeCount}
+      percent={percent}
+    />
   );
 }

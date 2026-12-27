@@ -1,0 +1,117 @@
+/* ============================================================================
+   Skeleton Loaders — Flat architectural shimmer (transform/opacity only)
+   ============================================================================ */
+
+.qd-skel {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--color-bg-surface-2);
+}
+
+.qd-skel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--color-text-primary) 7%, transparent) 50%,
+    transparent 100%
+  );
+  animation: qdSkelShimmer 1.35s ease-in-out infinite;
+}
+
+@keyframes qdSkelShimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.qd-room-skeleton {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.qd-room-skeleton-header {
+  height: 52px;
+  width: 100%;
+  border-radius: 12px;
+}
+
+.qd-room-skeleton-grid {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 20px;
+}
+
+.qd-room-skeleton-qr {
+  width: 100%;
+  height: 260px;
+  border-radius: 14px;
+}
+
+.qd-room-skeleton-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 8px;
+}
+
+.qd-skel-title {
+  height: 28px;
+  width: 60%;
+}
+
+.qd-skel-line {
+  height: 14px;
+  width: 90%;
+}
+
+.qd-skel-line.short {
+  width: 52%;
+}
+
+.qd-skel-input {
+  height: 44px;
+  width: 100%;
+  margin-top: 8px;
+  border-radius: 10px;
+}
+
+.qd-skel-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.qd-skel-btn {
+  height: 38px;
+  width: 120px;
+  border-radius: 8px;
+}
+
+.qd-qr-skeleton {
+  width: 200px;
+  height: 200px;
+  border-radius: 10px;
+}
+
+@media (max-width: 768px) {
+  .qd-room-skeleton-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qd-skel::after {
+    animation: none;
+    display: none;
+  }
+}

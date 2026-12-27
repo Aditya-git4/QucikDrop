@@ -4,6 +4,7 @@ import { RoomTimeline } from '../components/RoomTimeline.jsx';
 import { RoomComposer } from '../components/RoomComposer.jsx';
 import { MediaBox } from '../components/MediaBox.jsx';
 import { KeepTabOpenHint } from '../components/KeepTabOpenHint.jsx';
+import { BeamTransferAnimation } from '../components/motion/BeamTransferAnimation.jsx';
 import { WaitingRoomView } from '../components/WaitingRoomView.jsx';
 import { FullWindowDropZone } from '../components/FullWindowDropZone.jsx';
 import { JoinApprovalModal } from '../components/JoinApprovalModal.jsx';
@@ -619,9 +620,18 @@ export function Room({
                   />
 
                   <div className="room-composer-wrapper">
-                    <KeepTabOpenHint
-                      activeCount={transfers.filter((t) => t.status === 'transferring').length}
-                    />
+                    {(() => {
+                      const active = transfers.filter((t) => t.status === 'transferring');
+                      const avgPct = active.length > 0
+                        ? Math.round(active.reduce((sum, t) => sum + (t.percent || 0), 0) / active.length)
+                        : null;
+                      return (
+                        <KeepTabOpenHint
+                          activeCount={active.length}
+                          percent={avgPct}
+                        />
+                      );
+                    })()}
                     <RoomComposer
                       onSendMessage={onSendMessage}
                       onFilesSelected={onFilesSelected}
@@ -794,9 +804,9 @@ export function Room({
         {/* State D: Connecting to signaling network */}
         {roomStatus === 'connecting' && (
           <div className="connecting-card">
-            <RotateCw size={32} strokeWidth={1.75} className="spin text-brand" />
+            <BeamTransferAnimation variant="full" />
             <h2 className="connecting-heading">Establishing room</h2>
-            <p className="connecting-caption">Connecting to signaling network and generating credentials...</p>
+            <p className="connecting-caption">Connecting to signaling network and generating private keys…</p>
             <div className="connecting-actions">
               <button
                 type="button"

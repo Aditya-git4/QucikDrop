@@ -206,13 +206,17 @@ export function RoomTimeline({
     }
   }, [unifiedTimeline.length]);
 
-  // Auto-scroll when new items arrive if near bottom; otherwise increment unreadCount
+  // Auto-scroll ONLY the inner timeline container (never scrollIntoView, which
+  // scrolls the outer viewport on mobile and pushes the Chat/Media tabs upward).
   const prevCountRef = useRef(unifiedTimeline.length);
   useEffect(() => {
     const diff = unifiedTimeline.length - prevCountRef.current;
     if (diff > 0) {
       if (isNearBottom) {
-        bottomAnchorRef.current?.scrollIntoView({ behavior: 'smooth' });
+        const el = scrollContainerRef.current;
+        if (el) {
+          el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+        }
       } else {
         setUnreadCount((prev) => prev + diff);
       }
@@ -221,7 +225,10 @@ export function RoomTimeline({
   }, [unifiedTimeline.length, isNearBottom]);
 
   const scrollToBottom = () => {
-    bottomAnchorRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = scrollContainerRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
     setUnreadCount(0);
   };
 
@@ -260,8 +267,13 @@ export function RoomTimeline({
           role="status"
           aria-live="polite"
           onClick={() => {
-            const firstActive = document.querySelector('.timeline-item-transfer.status-transferring');
-            firstActive?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const container = scrollContainerRef.current;
+            const firstActive = container?.querySelector('.timeline-item-transfer.status-transferring');
+            if (container && firstActive) {
+              const targetTop =
+                firstActive.offsetTop - container.clientHeight / 2 + firstActive.offsetHeight / 2;
+              container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+            }
           }}
         >
           <div className="active-strip-left">
