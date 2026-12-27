@@ -125,7 +125,7 @@ export function WaitingRoomView({
         <div className="waiting-qr-card">
           <div className="qr-accent-halo" />
           <div className="waiting-qr-frame">
-            {!inviteUrl ? (
+            {!invitationUrl ? (
               <QrSkeleton />
             ) : (
               <>
